@@ -93,29 +93,35 @@ struct SwitcherViewState {
     var hiddenAbove = 0
     var hiddenBelow = 0
     var expandedAppName = ""
+    /// The tile row's distance from the top of the screen.
+    var rowTop: CGFloat = 14
+    /// The window titles' font size; the rest of the list scales with it.
+    var listFontSize: CGFloat = SwitcherListLayout.minFont
+    var listWidth: CGFloat = 460
 }
 
 struct SwitcherView: View {
+    static let rowToListSpacing: CGFloat = 10
     var state: SwitcherViewState
 
     var body: some View {
-        // The tile row stays centered on the screen while the list below it changes height
-        // from app to app: the space above and below the row is split evenly.
-        VStack(spacing: 10) {
-            Color.clear.frame(maxHeight: .infinity)
+        // The tile row sits in the top quarter of the screen, so the list below it has room
+        // to grow: its font is as large as lets every window fit (see SwitcherListLayout).
+        VStack(spacing: Self.rowToListSpacing) {
             HStack(spacing: 4) {
                 ForEach(state.apps) { tile($0) }
             }
             .fixedSize()
-            VStack {
-                if let windows = state.windows {
-                    windowList(windows).fixedSize()
-                }
+            if let windows = state.windows {
+                windowList(windows).fixedSize()
             }
-            .frame(maxHeight: .infinity, alignment: .top)
         }
-        .padding(14)
+        .padding(.top, state.rowTop)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
+
+    /// The ratio of the list's dimensions to its 13pt base design.
+    private var s: CGFloat { state.listFontSize / SwitcherListLayout.minFont }
 
     private func tile(_ app: SwitcherViewState.App) -> some View {
         let selected = app.id == state.selectedApp
@@ -148,37 +154,37 @@ struct SwitcherView: View {
     private func windowList(_ windows: [SwitcherViewState.Window]) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(state.expandedAppName)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: 11 * s, weight: .semibold))
                 .foregroundStyle(.secondary)
-                .padding(.horizontal, 8)
-                .padding(.bottom, 2)
+                .padding(.horizontal, 8 * s)
+                .padding(.bottom, 2 * s)
             if state.hiddenAbove > 0 { more(state.hiddenAbove) }
             ForEach(windows) { w in
                 let selected = w.id == state.selectedWindow
-                HStack(spacing: 8) {
+                HStack(spacing: 8 * s) {
                     Image(systemName: w.isMinimized ? "minus.rectangle" : "macwindow")
-                        .frame(width: 16)
+                        .frame(width: 16 * s)
                     Text(w.title.isEmpty ? "Untitled window" : w.title)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    Spacer(minLength: 12)
+                    Spacer(minLength: 12 * s)
                     if w.isMinimized {
-                        Text("minimized").font(.system(size: 11)).foregroundStyle(selected ? .white.opacity(0.8) : .secondary)
+                        Text("minimized").font(.system(size: 11 * s)).foregroundStyle(selected ? .white.opacity(0.8) : .secondary)
                     }
                 }
-                .font(.system(size: 13))
+                .font(.system(size: state.listFontSize))
                 .opacity(w.isMinimized && !selected ? 0.6 : 1)
-                .padding(.horizontal, 8).padding(.vertical, 5)
+                .padding(.horizontal, 8 * s).padding(.vertical, 5 * s)
                 .foregroundStyle(selected ? .white : .primary)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(selected ? Color.accentColor : .clear))
+                .background(RoundedRectangle(cornerRadius: 7 * s, style: .continuous).fill(selected ? Color.accentColor : .clear))
             }
             if state.hiddenBelow > 0 { more(state.hiddenBelow) }
         }
-        .frame(width: 460)
+        .frame(width: state.listWidth)
     }
 
     private func more(_ n: Int) -> some View {
-        Text("⋯ \(n) more").font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 8)
+        Text("⋯ \(n) more").font(.system(size: 11 * s)).foregroundStyle(.secondary).padding(.horizontal, 8 * s)
     }
 }
 

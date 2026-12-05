@@ -117,15 +117,47 @@ final class SessionController {
         if !app.windows.isEmpty {
             var selectedWindow: Int?
             if case .window(_, let w) = s.machine.selection { selectedWindow = w }
-            let range = GridNavigation.visibleRange(count: app.windows.count, selected: selectedWindow ?? 0, maxVisible: 12)
+            let layout = switcherListLayout(rowCount: app.windows.count, tileWidth: tile, screen: s.screen)
+            state.listFontSize = layout.fontSize
+            state.listWidth = layout.width
+            let range = GridNavigation.visibleRange(count: app.windows.count, selected: selectedWindow ?? 0, maxVisible: layout.maxVisibleRows)
             state.windows = app.windows[range].map { .init(id: $0.id, title: $0.title, isMinimized: $0.isMinimized) }
             state.selectedWindow = selectedWindow.map { app.windows[$0].id }
             state.hiddenAbove = range.lowerBound
             state.hiddenBelow = app.windows.count - range.upperBound
             state.expandedAppName = app.name
         }
+        state.rowTop = switcherRowTop(tileWidth: tile, screen: s.screen)
         switcherPanel.present(SwitcherView(state: state), on: s.screen)
     }
+
+    /// The tile row's estimated height: icon, name line and padding, as `SwitcherView.tile` draws them.
+    private func switcherTileHeight(_ tileWidth: CGFloat) -> CGFloat {
+        tileWidth * 0.62 + 4 + (11 * Self.lineHeight).rounded(.up) + 12
+    }
+
+    /// Where the tile row starts: centered in the top quarter of the screen.
+    private func switcherRowTop(tileWidth: CGFloat, screen: NSScreen) -> CGFloat {
+        max(14, (screen.frame.height / 8 - switcherTileHeight(tileWidth) / 2).rounded(.down))
+    }
+
+    /// The list's font, width and row count for the room between the tile row and the screen's bottom.
+    private func switcherListLayout(rowCount: Int, tileWidth: CGFloat, screen: NSScreen) -> SwitcherListLayout {
+        let listTop = switcherRowTop(tileWidth: tileWidth, screen: screen) + switcherTileHeight(tileWidth) + SwitcherView.rowToListSpacing
+        let bottomMargin: CGFloat = 32
+        return SwitcherListLayout(
+            rowCount: rowCount,
+            availableHeight: screen.frame.height - listTop - bottomMargin,
+            maxWidth: (screen.frame.width * 0.8).rounded(.down),
+            lineHeight: Self.lineHeight
+        )
+    }
+
+    /// The system font's line height per point of size.
+    private static let lineHeight: CGFloat = {
+        let f = NSFont.systemFont(ofSize: 100)
+        return (f.ascender - f.descender + f.leading) / 100
+    }()
 
     // MARK: Overview
 
