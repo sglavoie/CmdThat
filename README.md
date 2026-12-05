@@ -3,7 +3,7 @@
 A keyboard-first app and window switcher for macOS, living in the menu bar.
 
 - **⌥⇥ (alt+tab):** apps in most-recently-used order; the selected app's windows are listed below
-  the apps, ready to drill into.
+  the apps, ready to drill into, minimize, close, or quit.
 - **⌥\` (alt+backtick):** a thumbnail overview of the current app's windows, where you can
   minimize, close, or quit without touching the mouse.
 
@@ -21,8 +21,13 @@ cmd+tab and cmd+\` are left alone.
 | ↑ / ↓ (K / J) in the list | Move between windows (minimized ones are last and dimmed) |
 | ↑ (K) on the first window | Back to the app row |
 | ← / → (H / L) in the list | Next/previous app, list stays open |
-| esc | Cancel |
-| release ⌥ | Activate the app, or raise the selected window (un-minimizing it) |
+| M in the list | Mark the selected window for minimize (again to unmark) |
+| W in the list | Mark the selected window for close (again to unmark) |
+| Q | Quit the selected app on release (again to undo); works for several apps |
+| esc | Cancel everything |
+| release ⌥ | Apply marks, then activate the app or raise the selected window (un-minimizing it), unless it is marked |
+
+Marks follow the window, not its place in the list, and stay when you move to another app.
 
 A quick ⌥⇥ (under 150 ms) switches to the previous app without showing the panel.
 
@@ -106,11 +111,16 @@ keyboard). While secure input is on, macOS hides keys from every event tap, so t
 
 These need a real session with permissions granted; unit tests cannot cover them.
 
+Item 7 can also run unattended: quit CmdThat, then
+`open -n -W --stdout out.txt build/CmdThat.app --args --selftest-switcher report.txt` drives it with
+real key events against a throwaway two-window copy of the app and prints what happened.
+
 1. ⌥⇥ quick tap flips between the last two apps without a panel flash.
 2. Hold ⌥, press ⇥ a few times: panel appears, selection moves, release activates the app.
 3. ↓ on an app with several windows: list opens; pick the second one; release raises it.
 4. Minimize a window (⌥\` then M), confirm it shows dimmed at the end of the ⌥⇥ list, and that choosing it restores it.
 5. ⌥\` in an app with 3+ windows: thumbnails appear; W on one, M on another, release: one closes, one minimizes, the selected one comes front.
 6. ⌥\` then Q then esc: nothing quits. ⌥\` then Q, release: the app quits.
-7. Option-typing still works elsewhere (⌥e then e gives é); typing never leaks while a panel is open.
-8. Two displays: panels appear on the display of the frontmost window.
+7. ⌥⇥ into an app's list: W on one window, M on another, → to another app, release: both marks apply and the other app comes front. Q on an app tile, release: it quits.
+8. Option-typing still works elsewhere (⌥e then e gives é); typing never leaks while a panel is open.
+9. Two displays: panels appear on the display of the frontmost window.

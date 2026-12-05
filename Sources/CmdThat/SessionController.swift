@@ -13,6 +13,13 @@ final class SessionController {
         var apps: [AppSnapshot]
         var screen: NSScreen
         var shown = false
+        var marks = SwitcherMarks()
+
+        /// The highlighted window, once the list is entered.
+        var selectedWindow: WindowSnapshot? {
+            guard case .window(let i, let w) = machine.selection else { return nil }
+            return apps[i].windows[w]
+        }
     }
 
     private struct OverviewSession {
@@ -113,6 +120,8 @@ final class SessionController {
         }
         let app = s.apps[s.machine.appIndex]
         state.selectedApp = app.pid
+        state.quitApps = s.marks.quitApps
+        state.marks = s.marks.windows
         // The selected app's windows are always listed; one is highlighted once the list is entered.
         if !app.windows.isEmpty {
             var selectedWindow: Int?
@@ -144,7 +153,7 @@ final class SessionController {
     /// The list's font, width and row count for the room between the tile row and the screen's bottom.
     private func switcherListLayout(rowCount: Int, tileWidth: CGFloat, screen: NSScreen) -> SwitcherListLayout {
         let listTop = switcherRowTop(tileWidth: tileWidth, screen: screen) + switcherTileHeight(tileWidth) + SwitcherView.rowToListSpacing
-        let bottomMargin: CGFloat = 32
+        let bottomMargin: CGFloat = 32 + SwitcherView.rowToListSpacing + (11 * Self.lineHeight).rounded(.up) // + the key hint
         return SwitcherListLayout(
             rowCount: rowCount,
             availableHeight: screen.frame.height - listTop - bottomMargin,
@@ -220,7 +229,12 @@ final class SessionController {
         case .idle:
             return
         case .switcher(var s):
-            let response = s.machine.handle(key)
+            var response = s.machine.handle(key)
+            if key.isLetter {
+                let app = s.apps[s.machine.appIndex]
+                let target = s.selectedWindow.map { SwitcherMarks.Target(id: $0.id, isMinimized: $0.isMinimized) }
+                if s.marks.handle(key, pid: app.pid, window: target) { response = .changed }
+            }
             log.debug("switcher key \(String(describing: key), privacy: .public) -> \(String(describing: s.machine.selection), privacy: .public)")
             if response == .cancel { log.notice("switcher cancelled"); return end() }
             session = .switcher(s)
@@ -246,11 +260,13 @@ final class SessionController {
         case .idle:
             break
         case .switcher(let s):
-            switch s.machine.selection {
-            case .app(let i):
-                WindowActions.activate(s.apps[i])
-            case .window(let i, let w):
-                WindowActions.focus(s.apps[i].windows[w], pid: s.apps[i].pid)
+            applyMarks(s)
+            let app = s.apps[s.machine.appIndex]
+            guard s.marks.shouldSwitch(pid: app.pid, window: s.selectedWindow?.id) else { return }
+            if let window = s.selectedWindow {
+                WindowActions.focus(window, pid: app.pid)
+            } else {
+                WindowActions.activate(app)
             }
         case .overview(let s):
             let plan = s.machine.plan()
@@ -263,6 +279,26 @@ final class SessionController {
             plan.minimize.forEach { WindowActions.minimize(windows[$0]) }
             plan.close.forEach { WindowActions.close(windows[$0]) }
             if let r = plan.raise { WindowActions.focus(windows[r], pid: s.app.pid) }
+        }
+    }
+
+    /// Quits, minimizes and closes what was marked in the switcher. Windows of a quitting app are left to the quit.
+    private func applyMarks(_ s: SwitcherSession) {
+        guard !s.marks.isEmpty else { return }
+        log.notice("switcher marks: \(s.marks.windows.count) windows, \(s.marks.quitApps.count) quits")
+        for app in s.apps {
+            if s.marks.quitApps.contains(app.pid) {
+                log.info("quitting \(app.name, privacy: .public)")
+                WindowActions.quit(pid: app.pid)
+                continue
+            }
+            for window in app.windows {
+                switch s.marks.windows[window.id] {
+                case .minimize: WindowActions.minimize(window)
+                case .close: WindowActions.close(window)
+                case nil: break
+                }
+            }
         }
     }
 
@@ -291,6 +327,9 @@ final class SessionController {
         }
         return nil
     }
+
+    /// Presses `keys` in the open preview session.
+    func previewKeys(_ keys: [SessionKey]) { keys.forEach(handleKey) }
 
     /// Closes the preview session without committing it.
     func previewClose() { end() }

@@ -85,6 +85,10 @@ struct SwitcherViewState {
 
     var apps: [App] = []
     var selectedApp: pid_t?
+    /// Apps marked to quit on release (Q).
+    var quitApps: Set<pid_t> = []
+    /// Windows marked to minimize or close on release (M, W), by window ID.
+    var marks: [CGWindowID: WindowMark] = [:]
     var tileWidth: CGFloat = 100
     /// The selected app's windows (a visible slice of them); nil when it has none.
     var windows: [Window]?
@@ -115,6 +119,9 @@ struct SwitcherView: View {
             if let windows = state.windows {
                 windowList(windows).fixedSize()
             }
+            Text("M minimize   W close   Q quit app   esc cancel   release ⌥ to apply")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
         }
         .padding(.top, state.rowTop)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -125,12 +132,20 @@ struct SwitcherView: View {
 
     private func tile(_ app: SwitcherViewState.App) -> some View {
         let selected = app.id == state.selectedApp
+        let quitting = state.quitApps.contains(app.id)
         let icon = state.tileWidth * 0.62
         return VStack(spacing: 4) {
             Image(nsImage: app.icon)
                 .resizable()
                 .frame(width: icon, height: icon)
-                .opacity(app.isHidden ? 0.55 : 1)
+                .opacity(quitting ? 0.35 : (app.isHidden ? 0.55 : 1))
+                .overlay(alignment: .bottom) {
+                    if quitting {
+                        Image(systemName: "power.circle.fill")
+                            .font(.system(size: max(14, icon * 0.32), weight: .semibold))
+                            .foregroundStyle(.white, .red)
+                    }
+                }
                 .overlay(alignment: .topTrailing) {
                     if app.windowCount > 1 {
                         Text("\(app.windowCount)")
@@ -153,22 +168,26 @@ struct SwitcherView: View {
 
     private func windowList(_ windows: [SwitcherViewState.Window]) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(state.expandedAppName)
+            Text(state.quitApps.contains(state.selectedApp ?? -1) ? "\(state.expandedAppName) — quits on release" : state.expandedAppName)
                 .font(.system(size: 11 * s, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(state.quitApps.contains(state.selectedApp ?? -1) ? Color.red : .secondary)
                 .padding(.horizontal, 8 * s)
                 .padding(.bottom, 2 * s)
             if state.hiddenAbove > 0 { more(state.hiddenAbove) }
             ForEach(windows) { w in
                 let selected = w.id == state.selectedWindow
+                let mark = state.marks[w.id]
                 HStack(spacing: 8 * s) {
                     Image(systemName: w.isMinimized ? "minus.rectangle" : "macwindow")
                         .frame(width: 16 * s)
                     Text(w.title.isEmpty ? "Untitled window" : w.title)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .strikethrough(mark == .close)
                     Spacer(minLength: 12 * s)
-                    if w.isMinimized {
+                    if let mark {
+                        markBadge(mark)
+                    } else if w.isMinimized {
                         Text("minimized").font(.system(size: 11 * s)).foregroundStyle(selected ? .white.opacity(0.8) : .secondary)
                     }
                 }
@@ -181,6 +200,18 @@ struct SwitcherView: View {
             if state.hiddenBelow > 0 { more(state.hiddenBelow) }
         }
         .frame(width: state.listWidth)
+    }
+
+    private func markBadge(_ mark: WindowMark) -> some View {
+        let (text, symbol, color): (String, String, Color) = switch mark {
+        case .minimize: ("Minimize", "minus.circle.fill", .orange)
+        case .close: ("Close", "xmark.circle.fill", .red)
+        }
+        return Label(text, systemImage: symbol)
+            .font(.system(size: 11 * s, weight: .semibold))
+            .padding(.horizontal, 7 * s).padding(.vertical, 2 * s)
+            .background(Capsule().fill(color.opacity(0.9)))
+            .foregroundStyle(.white)
     }
 
     private func more(_ n: Int) -> some View {

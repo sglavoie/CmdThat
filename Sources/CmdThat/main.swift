@@ -27,6 +27,16 @@ if let i = CommandLine.arguments.firstIndex(of: "--login-item") {
     }
 }
 
+if let i = CommandLine.arguments.firstIndex(of: "--selftest-dummy") {
+    // The target app of `--selftest-switcher` (see SelfTest.swift).
+    let report = URL(fileURLWithPath: CommandLine.arguments.dropFirst(i + 1).first ?? "/dev/null")
+    let dummy = MainActor.assumeIsolated { SelfTestDummy(report: report) }
+    NSApplication.shared.delegate = dummy
+    NSApplication.shared.setActivationPolicy(.regular)
+    NSApplication.shared.run()
+    exit(0)
+}
+
 let app = NSApplication.shared
 let delegate = MainActor.assumeIsolated { AppDelegate() }
 app.delegate = delegate

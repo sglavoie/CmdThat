@@ -205,6 +205,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
+        if let i = CommandLine.arguments.firstIndex(of: "--selftest-switcher") {
+            let report = URL(fileURLWithPath: CommandLine.arguments.dropFirst(i + 1).first ?? NSTemporaryDirectory() + "cmdthat-selftest.txt")
+            startTapIfPossible()
+            Task { @MainActor in
+                await SelfTest.run(store: store, report: report, tapRunning: tap.isRunning)
+                exit(0)
+            }
+            return
+        }
         startTapIfPossible()
         statusItem.updateIcon()
 

@@ -143,6 +143,53 @@ import Testing
     }
 }
 
+@Suite struct SwitcherMarksTests {
+    private let win = SwitcherMarks.Target(id: 7, isMinimized: false)
+
+    private func step(_ m: inout SwitcherMarks, _ key: SessionKey, pid: Int32, window: SwitcherMarks.Target?) -> Bool {
+        m.handle(key, pid: pid, window: window)
+    }
+
+    @Test func windowMarksToggleAndReplace() {
+        var m = SwitcherMarks()
+        #expect(step(&m, .letter("w"), pid: 1, window: win))
+        #expect(m.windows == [7: .close])
+        #expect(step(&m, .letter("m"), pid: 1, window: win))
+        #expect(m.windows == [7: .minimize])
+        #expect(step(&m, .letter("m"), pid: 1, window: win))
+        #expect(m.isEmpty)
+    }
+
+    @Test func windowMarksNeedAHighlightedWindow() {
+        var m = SwitcherMarks()
+        #expect(!step(&m, .letter("w"), pid: 1, window: nil))
+        #expect(!step(&m, .letter("m"), pid: 1, window: nil))
+        #expect(!step(&m, .letter("m"), pid: 1, window: .init(id: 8, isMinimized: true)))
+        #expect(step(&m, .letter("w"), pid: 1, window: .init(id: 8, isMinimized: true)))
+        #expect(!step(&m, .letter("x"), pid: 1, window: win))
+    }
+
+    @Test func quitTogglesPerAppFromRowOrList() {
+        var m = SwitcherMarks()
+        #expect(step(&m, .letter("q"), pid: 1, window: nil))
+        #expect(step(&m, .letter("q"), pid: 2, window: win))
+        #expect(m.quitApps == [1, 2])
+        #expect(step(&m, .letter("q"), pid: 1, window: nil))
+        #expect(m.quitApps == [2])
+    }
+
+    @Test func releaseSwitchesOnlyToAnUnmarkedSelection() {
+        var m = SwitcherMarks()
+        #expect(m.shouldSwitch(pid: 1, window: 7))
+        _ = m.handle(.letter("w"), pid: 1, window: win)
+        #expect(!m.shouldSwitch(pid: 1, window: 7))
+        #expect(m.shouldSwitch(pid: 1, window: 9))
+        #expect(m.shouldSwitch(pid: 1, window: nil))
+        _ = m.handle(.letter("q"), pid: 2, window: nil)
+        #expect(!m.shouldSwitch(pid: 2, window: nil))
+    }
+}
+
 @Suite struct OverviewMachineTests {
     @Test func marksToggleAndReplace() {
         var m = OverviewMachine(isMinimized: [false, false], columns: 2)
