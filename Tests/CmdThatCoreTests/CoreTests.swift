@@ -1,0 +1,243 @@
+import CoreGraphics
+import Testing
+@testable import CmdThatCore
+
+@Suite struct KeyMapperTests {
+    @Test func navigationKeys() {
+        #expect(KeyMapper.map(keyCode: KeyCode.tab, shift: false, characters: "\t") == .tab(reverse: false))
+        #expect(KeyMapper.map(keyCode: KeyCode.tab, shift: true, characters: nil) == .tab(reverse: true))
+        #expect(KeyMapper.map(keyCode: KeyCode.up, shift: false, characters: nil) == .up)
+        #expect(KeyMapper.map(keyCode: KeyCode.escape, shift: false, characters: nil) == .escape)
+    }
+
+    @Test func graveByPositionOrCharacter() {
+        #expect(KeyMapper.map(keyCode: KeyCode.grave, shift: false, characters: nil) == .grave(reverse: false))
+        #expect(KeyMapper.map(keyCode: 10, shift: true, characters: "`") == .grave(reverse: true))
+        #expect(KeyMapper.isGrave(keyCode: 10, characters: "§") == false)
+    }
+
+    @Test func lettersFollowLayoutCharactersThenFallBackToPosition() {
+        // Characters from the layout win over the key position (e.g. AZERTY puts W elsewhere).
+        #expect(KeyMapper.map(keyCode: 6, shift: false, characters: "w") == .letter("w"))
+        #expect(KeyMapper.map(keyCode: KeyCode.m, shift: true, characters: "M") == .letter("m"))
+        // With no usable characters, the ANSI position decides.
+        #expect(KeyMapper.map(keyCode: KeyCode.q, shift: false, characters: nil) == .letter("q"))
+        #expect(KeyMapper.map(keyCode: KeyCode.w, shift: false, characters: "∑") == .letter("w"))
+        #expect(KeyMapper.map(keyCode: 99, shift: false, characters: nil) == .other)
+    }
+}
+
+@Suite struct SwitcherMachineTests {
+    @Test func noAppsMeansNoSession() {
+        #expect(SwitcherMachine(windowCounts: []) == nil)
+    }
+
+    @Test func startsOnPreviousAppOrLastWhenReversed() {
+        #expect(SwitcherMachine(windowCounts: [1, 2, 3])!.selection == .app(1))
+        #expect(SwitcherMachine(windowCounts: [1, 2, 3], reverse: true)!.selection == .app(2))
+        #expect(SwitcherMachine(windowCounts: [1])!.selection == .app(0))
+    }
+
+    @Test func tabWrapsBothWays() {
+        var m = SwitcherMachine(windowCounts: [1, 1, 1])!
+        #expect(m.handle(.tab(reverse: false)) == .changed)
+        #expect(m.selection == .app(2))
+        _ = m.handle(.tab(reverse: false))
+        #expect(m.selection == .app(0))
+        _ = m.handle(.tab(reverse: true))
+        #expect(m.selection == .app(2))
+    }
+
+    @Test func drillDownAndBackUp() {
+        var m = SwitcherMachine(windowCounts: [1, 3])!
+        _ = m.handle(.down)
+        #expect(m.selection == .window(app: 1, window: 0))
+        _ = m.handle(.down); _ = m.handle(.down)
+        #expect(m.selection == .window(app: 1, window: 2))
+        #expect(m.handle(.down) == .unchanged)
+        _ = m.handle(.up); _ = m.handle(.up)
+        #expect(m.selection == .window(app: 1, window: 0))
+        _ = m.handle(.up)
+        #expect(m.selection == .app(1))
+        #expect(m.handle(.up) == .unchanged)
+    }
+
+    @Test func downOnWindowlessAppDoesNothing() {
+        var m = SwitcherMachine(windowCounts: [1, 0])!
+        #expect(m.handle(.down) == .unchanged)
+        #expect(m.selection == .app(1))
+    }
+
+    @Test func leftRightKeepTheListOpenWhenPossible() {
+        var m = SwitcherMachine(windowCounts: [2, 3, 0, 1])!
+        _ = m.handle(.down); _ = m.handle(.down)
+        #expect(m.selection == .window(app: 1, window: 1))
+        _ = m.handle(.left)
+        #expect(m.selection == .window(app: 0, window: 0))
+        _ = m.handle(.left) // wraps to app 3, which has a window
+        #expect(m.selection == .window(app: 3, window: 0))
+        _ = m.handle(.left) // app 2 has no windows: falls back to the app row
+        #expect(m.selection == .app(2))
+        _ = m.handle(.right) // collapsed now, so stays at app level
+        #expect(m.selection == .app(3))
+    }
+
+    @Test func tabCollapsesTheWindowList() {
+        var m = SwitcherMachine(windowCounts: [2, 2, 2])!
+        _ = m.handle(.down)
+        _ = m.handle(.tab(reverse: false))
+        #expect(m.selection == .app(2))
+    }
+
+    @Test func escapeCancelsAndOtherKeysAreIgnored() {
+        var m = SwitcherMachine(windowCounts: [1, 1])!
+        #expect(m.handle(.letter("w")) == .unchanged)
+        #expect(m.handle(.escape) == .cancel)
+    }
+
+    @Test func liveWindowCountUpdatesClampSelection() {
+        var m = SwitcherMachine(windowCounts: [1, 3])!
+        _ = m.handle(.down); _ = m.handle(.down); _ = m.handle(.down)
+        m.updateWindowCounts([1, 2])
+        #expect(m.selection == .window(app: 1, window: 1))
+        m.updateWindowCounts([1, 0])
+        #expect(m.selection == .app(1))
+        m.updateWindowCounts([1]) // shape mismatch is ignored
+        #expect(m.windowCounts == [1, 0])
+    }
+}
+
+@Suite struct OverviewMachineTests {
+    @Test func marksToggleAndReplace() {
+        var m = OverviewMachine(isMinimized: [false, false], columns: 2)
+        _ = m.handle(.letter("m"))
+        #expect(m.marks == [0: .minimize])
+        _ = m.handle(.letter("h")) // same action (H == M) unmarks
+        #expect(m.marks.isEmpty)
+        _ = m.handle(.letter("w"))
+        #expect(m.marks == [0: .close])
+        _ = m.handle(.letter("m")) // different action replaces
+        #expect(m.marks == [0: .minimize])
+    }
+
+    @Test func minimizeIgnoredOnMinimizedWindow() {
+        var m = OverviewMachine(isMinimized: [true], columns: 1)
+        #expect(m.handle(.letter("m")) == .unchanged)
+        #expect(m.handle(.letter("w")) == .changed)
+    }
+
+    @Test func planSkipsMarkedSelection() {
+        var m = OverviewMachine(isMinimized: [false, false, false], columns: 3)
+        _ = m.handle(.letter("w"))
+        _ = m.handle(.right)
+        _ = m.handle(.letter("m"))
+        _ = m.handle(.right)
+        #expect(m.plan() == OverviewPlan(minimize: [1], close: [0], raise: 2))
+        _ = m.handle(.letter("w"))
+        #expect(m.plan() == OverviewPlan(minimize: [1], close: [0, 2], raise: nil))
+    }
+
+    @Test func quitOverridesEverythingAndToggles() {
+        var m = OverviewMachine(isMinimized: [false], columns: 1)
+        _ = m.handle(.letter("w"))
+        _ = m.handle(.letter("q"))
+        #expect(m.plan() == OverviewPlan(quitApp: true))
+        _ = m.handle(.letter("q"))
+        #expect(m.plan() == OverviewPlan(close: [0], raise: nil))
+    }
+
+    @Test func graveCyclesAndEscapeCancels() {
+        var m = OverviewMachine(isMinimized: [false, false, false], columns: 3)
+        _ = m.handle(.grave(reverse: true))
+        #expect(m.selected == 2)
+        _ = m.handle(.grave(reverse: false))
+        #expect(m.selected == 0)
+        #expect(m.handle(.escape) == .cancel)
+    }
+
+    @Test func emptyOverviewOnlyAllowsQuit() {
+        var m = OverviewMachine(isMinimized: [], columns: 1)
+        #expect(m.handle(.right) == .unchanged)
+        #expect(m.handle(.letter("w")) == .unchanged)
+        #expect(m.handle(.letter("q")) == .changed)
+        #expect(OverviewMachine(isMinimized: [], columns: 1).plan() == OverviewPlan())
+    }
+}
+
+@Suite struct GridNavigationTests {
+    // 0 1 2
+    // 3 4 5
+    // 6 7
+    @Test func movesInAGrid() {
+        #expect(GridNavigation.move(4, count: 8, columns: 3, key: .up) == 1)
+        #expect(GridNavigation.move(1, count: 8, columns: 3, key: .up) == 1)
+        #expect(GridNavigation.move(4, count: 8, columns: 3, key: .down) == 7)
+        #expect(GridNavigation.move(5, count: 8, columns: 3, key: .down) == 7) // short last row
+        #expect(GridNavigation.move(7, count: 8, columns: 3, key: .down) == 7)
+        #expect(GridNavigation.move(3, count: 8, columns: 3, key: .left) == 2)
+        #expect(GridNavigation.move(7, count: 8, columns: 3, key: .right) == 7)
+        #expect(GridNavigation.move(0, count: 0, columns: 3, key: .right) == 0)
+    }
+
+    @Test func columnsAreOneRowThenSquare() {
+        #expect(GridNavigation.columns(forCount: 0, maxColumns: 5) == 1)
+        #expect(GridNavigation.columns(forCount: 3, maxColumns: 5) == 3)
+        #expect(GridNavigation.columns(forCount: 4, maxColumns: 5) == 2)
+        #expect(GridNavigation.columns(forCount: 10, maxColumns: 5) == 4)
+        #expect(GridNavigation.columns(forCount: 50, maxColumns: 5) == 5)
+        #expect(GridNavigation.columns(forCount: 3, maxColumns: 2) == 2)
+    }
+
+    @Test func visibleRangeFollowsSelection() {
+        #expect(GridNavigation.visibleRange(count: 5, selected: 4, maxVisible: 10) == 0..<5)
+        #expect(GridNavigation.visibleRange(count: 20, selected: 0, maxVisible: 6) == 0..<6)
+        #expect(GridNavigation.visibleRange(count: 20, selected: 10, maxVisible: 6) == 7..<13)
+        #expect(GridNavigation.visibleRange(count: 20, selected: 19, maxVisible: 6) == 14..<20)
+    }
+}
+
+@Suite struct ModelTests {
+    @Test func mruOrder() {
+        var mru = MRUOrder([1, 2, 3, 2])
+        #expect(mru.items == [1, 2, 3])
+        mru.touch(3)
+        #expect(mru.ordered([1, 2, 3, 9]) == [3, 1, 2, 9])
+        mru.remove(1)
+        #expect(mru.ordered([1, 2, 3]) == [3, 2, 1])
+    }
+
+    @Test func windowFilter() {
+        #expect(WindowFilter.isSwitchable(role: "AXWindow", subrole: "AXStandardWindow"))
+        #expect(WindowFilter.isSwitchable(role: "AXWindow", subrole: "AXDialog"))
+        #expect(!WindowFilter.isSwitchable(role: "AXWindow", subrole: "AXFloatingWindow"))
+        #expect(!WindowFilter.isSwitchable(role: "AXSheet", subrole: nil))
+    }
+
+    @Test func currentSpaceOrdering() {
+        let a = WindowRecord(id: 1, title: "a", isMinimized: false)
+        let b = WindowRecord(id: 2, title: "b", isMinimized: false)
+        let other = WindowRecord(id: 3, title: "other space", isMinimized: false)
+        let mini = WindowRecord(id: 4, title: "mini", isMinimized: true)
+        let ranks: [UInt32: Int] = [1: 7, 2: 3]
+        #expect(WindowOrdering.currentSpace([mini, a, other, b], onscreenRank: ranks, appIsHidden: false) == [b, a, mini])
+        // A hidden app has nothing on screen, so its windows are kept in AX order.
+        #expect(WindowOrdering.currentSpace([a, mini, b], onscreenRank: [:], appIsHidden: true) == [a, b, mini])
+    }
+
+    @Test func geometry() {
+        let cg = CGRect(x: 10, y: 20, width: 100, height: 50)
+        #expect(ScreenGeometry.appKitRect(fromCG: cg, primaryHeight: 1000) == CGRect(x: 10, y: 930, width: 100, height: 50))
+        let screens = [CGRect(x: 0, y: 0, width: 1000, height: 1000), CGRect(x: 1000, y: 0, width: 1000, height: 1000)]
+        #expect(ScreenGeometry.bestScreen(for: CGRect(x: 900, y: 0, width: 300, height: 10), screens: screens) == 1)
+        #expect(ScreenGeometry.bestScreen(for: CGRect(x: 5000, y: 0, width: 10, height: 10), screens: screens) == nil)
+        #expect(ScreenGeometry.centered(size: CGSize(width: 200, height: 2000), in: screens[0]) == CGRect(x: 400, y: 0, width: 200, height: 1000))
+    }
+
+    @Test func sessionWordPacking() {
+        let w = SessionWord(generation: 41, mode: .overview)
+        #expect(SessionWord(raw: w.raw) == w)
+        #expect(w.next(.switcher) == SessionWord(generation: 42, mode: .switcher))
+        #expect(w.ended == SessionWord(generation: 41, mode: .idle))
+        #expect(SessionWord(raw: 0).mode == .idle)
+    }
+}

@@ -1,0 +1,251 @@
+import AppKit
+import Carbon
+import ServiceManagement
+import SwiftUI
+import os
+
+private let appLog = Logger(subsystem: "com.sglavoie.cmdthat", category: "app")
+
+// MARK: First-run permissions window
+
+@MainActor
+@Observable
+final class PermissionsModel {
+    var accessibility = Permissions.accessibility
+    var screenRecording = Permissions.screenRecording
+    /// Screen Recording granted while running: ScreenCaptureKit needs a relaunch to see it.
+    var screenRecordingNeedsRelaunch = false
+
+    func refresh() {
+        accessibility = Permissions.accessibility
+        let sr = Permissions.screenRecording
+        if sr, !screenRecording { screenRecordingNeedsRelaunch = true }
+        screenRecording = sr
+    }
+}
+
+struct PermissionsView: View {
+    let model: PermissionsModel
+    let relaunch: () -> Void
+    let close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("CmdThat needs two permissions").font(.title2.weight(.semibold))
+            row(
+                title: "Accessibility",
+                detail: "Required. Lets CmdThat see alt+tab and alt+`, list windows, and raise, minimize or close them.",
+                granted: model.accessibility
+            ) {
+                Permissions.requestAccessibility()
+                Permissions.openSettings("Privacy_Accessibility")
+            }
+            row(
+                title: "Screen Recording",
+                detail: "Optional. Used only for window thumbnails in the alt+` overview. Without it you see app icons.",
+                granted: model.screenRecording
+            ) {
+                Permissions.requestScreenRecording()
+                Permissions.openSettings("Privacy_ScreenCapture")
+            }
+            if model.screenRecordingNeedsRelaunch {
+                HStack {
+                    Text("Relaunch CmdThat to start using Screen Recording.").font(.callout)
+                    Spacer()
+                    Button("Relaunch", action: relaunch)
+                }
+            }
+            HStack {
+                Text("CmdThat lives in the menu bar.").font(.callout).foregroundStyle(.secondary)
+                Spacer()
+                Button(model.accessibility ? "Done" : "Later", action: close).keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(24)
+        .frame(width: 520)
+    }
+
+    private func row(title: String, detail: String, granted: Bool, grant: @escaping () -> Void) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: granted ? "checkmark.circle.fill" : "circle")
+                .font(.title2)
+                .foregroundStyle(granted ? .green : .secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline)
+                Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            if !granted { Button("Grant…", action: grant) }
+        }
+    }
+}
+
+// MARK: Menu bar item
+
+@MainActor
+final class StatusItemController: NSObject, NSMenuDelegate {
+    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private let tapRunning: () -> Bool
+    private let showPermissions: () -> Void
+    private var secureInputOn = false
+
+    init(tapRunning: @escaping () -> Bool, showPermissions: @escaping () -> Void) {
+        self.tapRunning = tapRunning
+        self.showPermissions = showPermissions
+        super.init()
+        let menu = NSMenu()
+        menu.delegate = self
+        item.menu = menu
+        updateIcon()
+    }
+
+    /// Secure input (password fields, some terminals) hides keys from every event tap.
+    func setSecureInput(_ on: Bool) {
+        guard on != secureInputOn else { return }
+        secureInputOn = on
+        appLog.notice("secure input \(on ? "on: hotkeys paused" : "off: hotkeys active", privacy: .public)")
+        updateIcon()
+    }
+
+    func updateIcon() {
+        let problem = secureInputOn || !tapRunning()
+        let name = problem ? "exclamationmark.triangle" : "rectangle.stack"
+        if item.button?.image?.accessibilityDescription != name {
+            appLog.notice("menu bar icon: \(name, privacy: .public)")
+        }
+        item.button?.image = NSImage(systemSymbolName: name, accessibilityDescription: name)
+        item.button?.toolTip = secureInputOn
+            ? "CmdThat: hotkeys paused while secure input is on"
+            : (tapRunning() ? "CmdThat" : "CmdThat: needs Accessibility permission")
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let header = NSMenuItem(title: "CmdThat", action: nil, keyEquivalent: "")
+        header.isEnabled = false
+        menu.addItem(header)
+
+        let status: String
+        if !tapRunning() {
+            status = "Hotkeys off: Accessibility not granted"
+        } else if secureInputOn {
+            status = "Hotkeys paused: secure input is on (a password field or an app is holding the keyboard)"
+        } else {
+            status = "⌥⇥ switch apps · ⌥` app windows"
+        }
+        let statusItem = NSMenuItem(title: status, action: nil, keyEquivalent: "")
+        statusItem.isEnabled = false
+        menu.addItem(statusItem)
+        menu.addItem(.separator())
+
+        if !Permissions.accessibility || !Permissions.screenRecording {
+            menu.addItem(withTitle: "Permissions…", action: #selector(openPermissions), keyEquivalent: "").target = self
+        }
+        let login = NSMenuItem(title: "Open at Login", action: #selector(toggleLogin), keyEquivalent: "")
+        login.target = self
+        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        menu.addItem(login)
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit CmdThat", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    }
+
+    @objc private func openPermissions() { showPermissions() }
+
+    @objc private func toggleLogin() {
+        do {
+            if SMAppService.mainApp.status == .enabled {
+                try SMAppService.mainApp.unregister()
+            } else {
+                try SMAppService.mainApp.register()
+            }
+        } catch {
+            let alert = NSAlert(error: error)
+            alert.informativeText = "Open at Login works when CmdThat is in /Applications or ~/Applications."
+            NSApp.activate()
+            alert.runModal()
+        }
+    }
+}
+
+// MARK: App delegate
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let store = WindowStore()
+    private let thumbnails = ThumbnailService()
+    private let tapState = TapState()
+    private var controller: SessionController!
+    private var tap: EventTap!
+    private var statusItem: StatusItemController!
+    private let permissions = PermissionsModel()
+    private var permissionsWindow: NSWindow?
+    private var pollTimer: Timer?
+    private var wasTrusted = Permissions.accessibility
+
+    func applicationDidFinishLaunching(_: Notification) {
+        // A hung app must not stall a refresh: cap every AX call.
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.25)
+
+        appLog.notice("launched: accessibility=\(Permissions.accessibility) screenRecording=\(Permissions.screenRecording)")
+        controller = SessionController(store: store, thumbnails: thumbnails, tapState: tapState)
+        tap = EventTap(state: tapState) { [weak self] event in
+            DispatchQueue.main.async { self?.controller.handle(event) }
+        }
+        statusItem = StatusItemController(
+            tapRunning: { [weak self] in self?.tap.isRunning ?? false },
+            showPermissions: { [weak self] in self?.showPermissionsWindow() }
+        )
+        store.start()
+        startTapIfPossible()
+        statusItem.updateIcon()
+
+        if !Permissions.accessibility || !Permissions.screenRecording { showPermissionsWindow() }
+
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.poll() }
+        }
+    }
+
+    private func poll() {
+        permissions.refresh()
+        let trusted = Permissions.accessibility
+        if trusted, !wasTrusted { store.resetWatchers() }
+        wasTrusted = trusted
+        startTapIfPossible()
+        statusItem.setSecureInput(IsSecureEventInputEnabled())
+        statusItem.updateIcon()
+    }
+
+    private func startTapIfPossible() {
+        guard Permissions.accessibility, !tap.isRunning else { return }
+        let started = tap.start()
+        appLog.notice("event tap start: \(started ? "running" : "failed", privacy: .public)")
+    }
+
+    private func showPermissionsWindow() {
+        if permissionsWindow == nil {
+            let view = PermissionsView(
+                model: permissions,
+                relaunch: { [weak self] in self?.relaunch() },
+                close: { [weak self] in self?.permissionsWindow?.close() }
+            )
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            window.title = "CmdThat"
+            window.styleMask = [.titled, .closable]
+            window.isReleasedWhenClosed = false
+            window.center()
+            permissionsWindow = window
+        }
+        NSApp.activate()
+        permissionsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    private func relaunch() {
+        let path = Bundle.main.bundlePath
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/sh")
+        task.arguments = ["-c", "sleep 0.5; /usr/bin/open \"$0\"", path]
+        try? task.run()
+        NSApp.terminate(nil)
+    }
+}

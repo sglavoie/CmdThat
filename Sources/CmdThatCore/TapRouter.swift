@@ -1,0 +1,105 @@
+/// One keyboard event, as the event tap sees it.
+public struct TapInput: Equatable, Sendable {
+    public enum Kind: Sendable { case keyDown, keyUp, flagsChanged }
+
+    public var kind: Kind
+    public var keyCode: UInt16
+    public var alt: Bool
+    public var shift: Bool
+    public var command: Bool
+    public var control: Bool
+    public var characters: String?
+    public var isRepeat: Bool
+
+    public init(
+        kind: Kind, keyCode: UInt16 = 0, alt: Bool = false, shift: Bool = false, command: Bool = false,
+        control: Bool = false, characters: String? = nil, isRepeat: Bool = false
+    ) {
+        self.kind = kind
+        self.keyCode = keyCode
+        self.alt = alt
+        self.shift = shift
+        self.command = command
+        self.control = control
+        self.characters = characters
+        self.isRepeat = isRepeat
+    }
+}
+
+/// What the tap reports to the main thread. Each event carries its session so stale ones can be dropped.
+public enum TapEvent: Equatable, Sendable {
+    case openSwitcher(reverse: Bool, session: SessionWord)
+    case openOverview(session: SessionWord)
+    case key(SessionKey, session: SessionWord)
+    case altReleased(session: SessionWord)
+}
+
+/// Session state the router reads and changes; shared with the main thread in the app.
+public protocol SessionStore: AnyObject {
+    var current: SessionWord { get }
+    /// Starts a new session in `mode` and returns it.
+    func begin(_ mode: SessionMode) -> SessionWord
+    /// Ends `session` if it is still current; returns whether it did.
+    @discardableResult func end(_ session: SessionWord) -> Bool
+}
+
+/// The event tap's decisions, kept free of CoreGraphics so they can be tested.
+///
+/// While idle it takes only alt+tab and alt+`. While a session is open it takes every key
+/// (so nothing leaks to the frontmost app) and ends the session when alt is released. Modifier
+/// changes always pass through, so the system never believes alt is stuck. Any key whose
+/// key-down was taken also has its key-up taken, even after the session has ended.
+public struct TapRouter {
+    public private(set) var swallowedUps = Set<UInt16>()
+
+    public init() {}
+
+    public struct Decision: Equatable {
+        public var swallow: Bool
+        public var event: TapEvent?
+    }
+
+    public mutating func route(_ input: TapInput, store: SessionStore) -> Decision {
+        let session = store.current
+
+        if input.kind == .flagsChanged {
+            if session.mode != .idle, !input.alt, store.end(session) {
+                return Decision(swallow: false, event: .altReleased(session: session))
+            }
+            return Decision(swallow: false, event: nil)
+        }
+
+        let isDown = input.kind == .keyDown
+
+        if session.mode == .idle {
+            if isDown, input.alt, !input.command, !input.control {
+                if input.keyCode == KeyCode.tab {
+                    swallowedUps.insert(input.keyCode)
+                    return Decision(swallow: true, event: .openSwitcher(reverse: input.shift, session: store.begin(.switcher)))
+                }
+                if !input.shift, KeyMapper.isGrave(keyCode: input.keyCode, characters: input.characters) {
+                    swallowedUps.insert(input.keyCode)
+                    return Decision(swallow: true, event: .openOverview(session: store.begin(.overview)))
+                }
+            }
+            return Decision(swallow: !isDown && swallowedUps.remove(input.keyCode) != nil, event: nil)
+        }
+
+        // A session is open, so alt should be held. A key without it means the release was missed.
+        if !input.alt {
+            let event: TapEvent? = store.end(session) ? .altReleased(session: session) : nil
+            let swallow = !isDown && swallowedUps.remove(input.keyCode) != nil
+            return Decision(swallow: swallow, event: event)
+        }
+
+        guard isDown else {
+            swallowedUps.remove(input.keyCode)
+            return Decision(swallow: true, event: nil)
+        }
+        swallowedUps.insert(input.keyCode)
+        let key = KeyMapper.map(keyCode: input.keyCode, shift: input.shift, characters: input.characters)
+        // Holding an arrow or tab repeats; holding an action letter must not toggle it back and forth.
+        if input.isRepeat, key.isLetter { return Decision(swallow: true, event: nil) }
+        return Decision(swallow: true, event: .key(key, session: session))
+    }
+}
