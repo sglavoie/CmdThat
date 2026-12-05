@@ -2,7 +2,7 @@
 
 A keyboard-first app and window switcher for macOS, living in the menu bar.
 
-![CmdThat: ⌥⇥ lists apps in recent order with the selected app's windows below; W and M mark windows to close and minimize, 1 pins a window, and releasing ⌥ applies it all. ⌥\` shows the current app's windows as thumbnails, ⌥1 jumps to the pinned window and back, and T tags windows of three apps that then tile the screen.](docs/images/demo.svg)
+![CmdThat: ⌥⇥ lists apps in recent order with the selected app's windows below; W and M mark windows to close and minimize, 1 pins a window, and releasing ⌥ applies it all. ⌥\` shows the current app's windows as thumbnails, ⌥1 jumps to the pinned window and back, and T tags windows of three apps that then tile the screen.](docs/images/demo.webp)
 
 - **⌥⇥ (alt+tab):** apps in most-recently-used order; the selected app's windows are listed below
   the apps, ready to drill into, minimize, close, or quit.
@@ -134,9 +134,10 @@ Accessibility and Screen Recording grants to the signature, so use the same cert
 build (override with `SIGN_IDENTITY=<sha1>`); ad-hoc builds lose their permissions on each rebuild.
 
 The README animation is drawn by `Sources/ReadmeDemo`, which runs a scripted session through
-CmdThatCore's real state machines and writes every frame in vector. After changing what the panels
-show, run `just readme-media` and commit `docs/images/demo.svg`; `just check` (and CI) fail while
-it is stale.
+CmdThatCore's real state machines and writes every frame as an SVG still; headless Chrome and
+`img2webp` (`brew install webp`) turn them into a lossless animated WebP. After changing what the
+panels show, run `just readme-media` and commit `docs/images/demo.webp` and `docs/images/demo.sha256`;
+`just check` (and CI) fail while it is stale.
 
 ## Releasing
 

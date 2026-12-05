@@ -38,11 +38,11 @@ dump: build
 release version *flags:
     scripts/release.sh {{ version }} {{ flags }}
 
-# Re-draw the README animation (docs/images/demo.svg) from Sources/ReadmeDemo
+# Re-draw the README animation (docs/images/demo.webp) from Sources/ReadmeDemo
 readme-media:
     scripts/readme_media.sh
 
-# Fail when docs/images/demo.svg no longer matches what Sources/ReadmeDemo draws
+# Fail when docs/images/demo.webp no longer matches what Sources/ReadmeDemo draws
 readme-media-check:
     scripts/readme_media.sh --check
 
