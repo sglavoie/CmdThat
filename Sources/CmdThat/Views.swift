@@ -86,8 +86,9 @@ struct SwitcherViewState {
     var apps: [App] = []
     var selectedApp: pid_t?
     var tileWidth: CGFloat = 100
-    /// The expanded app's windows (a visible slice of them), when the list is open.
+    /// The selected app's windows (a visible slice of them); nil when it has none.
     var windows: [Window]?
+    /// The highlighted window, once the list is entered; nil while the app itself is selected.
     var selectedWindow: CGWindowID?
     var hiddenAbove = 0
     var hiddenBelow = 0
@@ -98,16 +99,22 @@ struct SwitcherView: View {
     var state: SwitcherViewState
 
     var body: some View {
+        // The tile row stays centered on the screen while the list below it changes height
+        // from app to app: the space above and below the row is split evenly.
         VStack(spacing: 10) {
+            Color.clear.frame(maxHeight: .infinity)
             HStack(spacing: 4) {
                 ForEach(state.apps) { tile($0) }
             }
-            if let windows = state.windows {
-                windowList(windows)
+            .fixedSize()
+            VStack {
+                if let windows = state.windows {
+                    windowList(windows).fixedSize()
+                }
             }
+            .frame(maxHeight: .infinity, alignment: .top)
         }
         .padding(14)
-        .fixedSize()
     }
 
     private func tile(_ app: SwitcherViewState.App) -> some View {

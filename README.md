@@ -2,7 +2,8 @@
 
 A keyboard-first app and window switcher for macOS, living in the menu bar.
 
-- **⌥⇥ (alt+tab):** apps in most-recently-used order, with a drill-down into each app's windows.
+- **⌥⇥ (alt+tab):** apps in most-recently-used order; the selected app's windows are listed below
+  the apps, ready to drill into.
 - **⌥\` (alt+backtick):** a thumbnail overview of the current app's windows, where you can
   minimize, close, or quit without touching the mouse.
 
@@ -15,7 +16,8 @@ cmd+tab and cmd+\` are left alone.
 | Key (⌥ held) | Effect |
 |---|---|
 | ⇥ / ⇧⇥, ← / → (H / L) | Move between apps (wraps) |
-| ↓ (J) | Open the selected app's window list |
+| ↓ (J) | Enter the selected app's window list (always shown below the apps) |
+| \` / ⇧\` | Step through the selected app's windows (wraps) |
 | ↑ / ↓ (K / J) in the list | Move between windows (minimized ones are last and dimmed) |
 | ↑ (K) on the first window | Back to the app row |
 | ← / → (H / L) in the list | Next/previous app, list stays open |

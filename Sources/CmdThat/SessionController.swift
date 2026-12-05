@@ -113,10 +113,13 @@ final class SessionController {
         }
         let app = s.apps[s.machine.appIndex]
         state.selectedApp = app.pid
-        if case .window(_, let w) = s.machine.selection {
-            let range = GridNavigation.visibleRange(count: app.windows.count, selected: w, maxVisible: 12)
+        // The selected app's windows are always listed; one is highlighted once the list is entered.
+        if !app.windows.isEmpty {
+            var selectedWindow: Int?
+            if case .window(_, let w) = s.machine.selection { selectedWindow = w }
+            let range = GridNavigation.visibleRange(count: app.windows.count, selected: selectedWindow ?? 0, maxVisible: 12)
             state.windows = app.windows[range].map { .init(id: $0.id, title: $0.title, isMinimized: $0.isMinimized) }
-            state.selectedWindow = app.windows[w].id
+            state.selectedWindow = selectedWindow.map { app.windows[$0].id }
             state.hiddenAbove = range.lowerBound
             state.hiddenBelow = app.windows.count - range.upperBound
             state.expandedAppName = app.name

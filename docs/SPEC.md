@@ -13,14 +13,16 @@ fullscreen apps are deferred to v2 (they need private CGS calls and Space switch
 |---|---|---|
 | Idle | ⌥⇥ | Open with the previous app selected. A quick tap (< ~150 ms) switches without drawing. |
 | AppLevel | ⇥ / ⇧⇥, ← / → | Move between apps (MRU order, wraps) |
-| AppLevel | ↓ | Expand the selected app's windows, select its frontmost |
+| AppLevel | ↓ | Enter the selected app's window list, select its frontmost |
+| Any | \` / ⇧\` | Step through the selected app's windows (wraps); from AppLevel, the first / last |
 | WindowLevel | ↑ / ↓ | Move between windows; minimized ones listed last, dimmed |
 | WindowLevel | ↑ on the first window | Back to the app row |
 | WindowLevel | ← / → | Next app, list stays open |
 | Any | release ⌥ | Activate the app, or raise the window (un-minimize first if needed) |
 | Any | esc | Close, change nothing |
 
-An app with no windows is in the row; ↓ on it does nothing.
+The selected app's window list is always shown below the row (no window highlighted at AppLevel),
+so it expands as soon as an app is selected. An app with no windows is in the row; ↓ on it does nothing.
 
 ## ⌥\`: current app's windows
 

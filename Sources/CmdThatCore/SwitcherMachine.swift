@@ -63,7 +63,17 @@ public struct SwitcherMachine: Equatable, Sendable {
             if case .window(let i, let w) = selection {
                 selection = w == 0 ? .app(i) : .window(app: i, window: w - 1)
             }
-        case .grave, .letter, .other:
+        case .grave(let reverse):
+            // Steps through the selected app's windows, wrapping, like cmd+` does within an app.
+            let i = appIndex, n = windowCounts[i]
+            guard n > 0 else { break }
+            switch selection {
+            case .app:
+                selection = .window(app: i, window: reverse ? n - 1 : 0)
+            case .window(_, let w):
+                selection = .window(app: i, window: ((w + (reverse ? -1 : 1)) % n + n) % n)
+            }
+        case .letter, .other:
             break
         }
         return selection == old ? .unchanged : .changed

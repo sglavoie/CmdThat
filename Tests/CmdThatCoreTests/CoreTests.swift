@@ -104,6 +104,27 @@ import Testing
         #expect(m.selection == .app(2))
     }
 
+    @Test func graveStepsThroughTheSelectedAppsWindows() {
+        var m = SwitcherMachine(windowCounts: [1, 3, 0])!
+        #expect(m.handle(.grave(reverse: false)) == .changed)
+        #expect(m.selection == .window(app: 1, window: 0))
+        _ = m.handle(.grave(reverse: false)); _ = m.handle(.grave(reverse: false))
+        #expect(m.selection == .window(app: 1, window: 2))
+        _ = m.handle(.grave(reverse: false)) // wraps
+        #expect(m.selection == .window(app: 1, window: 0))
+        _ = m.handle(.grave(reverse: true)) // wraps back
+        #expect(m.selection == .window(app: 1, window: 2))
+        _ = m.handle(.tab(reverse: false))
+        #expect(m.selection == .app(2))
+        #expect(m.handle(.grave(reverse: false)) == .unchanged) // no windows
+    }
+
+    @Test func reverseGraveFromTheAppRowSelectsTheLastWindow() {
+        var m = SwitcherMachine(windowCounts: [1, 3])!
+        _ = m.handle(.grave(reverse: true))
+        #expect(m.selection == .window(app: 1, window: 2))
+    }
+
     @Test func escapeCancelsAndOtherKeysAreIgnored() {
         var m = SwitcherMachine(windowCounts: [1, 1])!
         #expect(m.handle(.letter("w")) == .unchanged)
