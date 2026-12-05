@@ -79,7 +79,10 @@ final class SessionController {
             tapState.end(token)
             return
         }
-        session = .switcher(SwitcherSession(token: token, machine: machine, apps: apps, screen: targetScreen(onscreen)))
+        let screen = targetScreen(onscreen)
+        let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
+        log.notice("switcher screen: \(screen.localizedName, privacy: .public) \(NSStringFromRect(screen.frame), privacy: .public) front=\(front, privacy: .public)")
+        session = .switcher(SwitcherSession(token: token, machine: machine, apps: apps, screen: screen))
         store.refreshAll() // live-updates window lists while the switcher is open
         // A quick alt+tab switches without the panel ever appearing.
         let work = DispatchWorkItem { [weak self] in self?.showSwitcher() }
@@ -143,6 +146,7 @@ final class SessionController {
         let cardWidth = max(120, min(320, byWidth, byHeight)).rounded(.down)
 
         log.notice("overview open: \(count) windows, \(columns) columns")
+        log.notice("overview screen: \(screen.localizedName, privacy: .public) \(NSStringFromRect(screen.frame), privacy: .public)")
         let s = OverviewSession(
             token: token, machine: OverviewMachine(isMinimized: app.windows.map(\.isMinimized), columns: columns),
             app: app, screen: screen, cardWidth: cardWidth

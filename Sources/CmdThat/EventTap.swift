@@ -1,6 +1,9 @@
 import AppKit
 import CmdThatCore
 import Synchronization
+import os
+
+private let tapLog = Logger(subsystem: "com.sglavoie.cmdthat", category: "tap")
 
 /// Session state shared between the event-tap thread and the main thread.
 final class TapState: SessionStore, Sendable {
@@ -100,7 +103,10 @@ final class EventTap {
             characters: characters, isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0
         )
         let decision = router.route(input, store: state)
-        if let e = decision.event { deliver(e) }
+        if let e = decision.event {
+            tapLog.debug("\(String(describing: kind), privacy: .public) code=\(keyCode) alt=\(alt) repeat=\(input.isRepeat) -> \(String(describing: e), privacy: .public)")
+            deliver(e)
+        }
         return decision.swallow ? nil : pass
     }
 }
