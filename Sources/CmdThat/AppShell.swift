@@ -1,5 +1,6 @@
 import AppKit
 import Carbon
+import CmdThatCore
 import ServiceManagement
 import SwiftUI
 import os
@@ -180,7 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let permissions = PermissionsModel()
     private var permissionsWindow: NSWindow?
     private var pollTimer: Timer?
-    private var wasTrusted = Permissions.accessibility
+    private var monitor = PermissionMonitor(trustedAtLaunch: Permissions.accessibility)
 
     func applicationDidFinishLaunching(_: Notification) {
         // A hung app must not stall a refresh: cap every AX call.
@@ -209,9 +210,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func poll() {
         permissions.refresh()
         let trusted = Permissions.accessibility
-        if trusted, !wasTrusted { store.resetWatchers() }
-        wasTrusted = trusted
-        startTapIfPossible()
+        if trusted, !monitor.wasTrusted { appLog.notice("accessibility granted while running") }
+        for action in monitor.poll(trusted: trusted, tapRunning: tap.isRunning) {
+            switch action {
+            case .resetWatchers: store.resetWatchers()
+            case .startTap: startTapIfPossible()
+            }
+        }
         statusItem.setSecureInput(IsSecureEventInputEnabled())
         statusItem.updateIcon()
     }
