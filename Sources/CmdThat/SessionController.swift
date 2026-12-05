@@ -100,10 +100,11 @@ final class SessionController {
     }
 
     private func renderSwitcher(_ s: SwitcherSession) {
-        let width = s.screen.visibleFrame.width * 0.92 - 28
+        // The panel fills the screen; the tiles may use most of its width.
+        let width = s.screen.frame.width * 0.92 - 28
         let minTile: CGFloat = 56
         let visible = GridNavigation.visibleRange(count: s.apps.count, selected: s.machine.appIndex, maxVisible: max(1, Int(width / minTile)))
-        let tile = max(minTile, min(112, width / CGFloat(visible.count) - 4)).rounded(.down)
+        let tile = max(minTile, min(150, width / CGFloat(visible.count) - 4)).rounded(.down)
 
         var state = SwitcherViewState()
         state.tileWidth = tile
@@ -135,7 +136,8 @@ final class SessionController {
         let app = store.appSnapshot(front, onscreen: onscreen)
         let screen = targetScreen(onscreen)
 
-        let frame = screen.visibleFrame
+        // The panel fills the screen; the cards may use most of it.
+        let frame = screen.frame
         let count = app.windows.count
         let spacing: CGFloat = 10, chrome: CGFloat = 12 // card padding on both sides
         let maxColumns = max(1, Int((frame.width * 0.9) / 220))
@@ -143,7 +145,7 @@ final class SessionController {
         let rows = max(1, (count + columns - 1) / columns)
         let byWidth = (frame.width * 0.9 - 32) / CGFloat(columns) - spacing - chrome
         let byHeight = ((frame.height * 0.85 - 90) / CGFloat(rows) - spacing - 30 - chrome) / 0.625
-        let cardWidth = max(120, min(320, byWidth, byHeight)).rounded(.down)
+        let cardWidth = max(120, min(560, byWidth, byHeight)).rounded(.down)
 
         log.notice("overview open: \(count) windows, \(columns) columns")
         log.notice("overview screen: \(screen.localizedName, privacy: .public) \(NSStringFromRect(screen.frame), privacy: .public)")
@@ -238,6 +240,25 @@ final class SessionController {
         switcherPanel.orderOut(nil)
         overviewPanel.orderOut(nil)
     }
+
+    // MARK: Preview (`--preview`)
+
+    /// Opens a session of `kind` ("switcher" or "overview") and shows its panel at once.
+    func previewOpen(_ kind: String) -> NSPanel? {
+        end()
+        if kind == "switcher" {
+            openSwitcher(reverse: false, token: tapState.begin(.switcher))
+            showSwitcher()
+            if case .switcher = session { return switcherPanel }
+        } else {
+            openOverview(token: tapState.begin(.overview))
+            if case .overview = session { return overviewPanel }
+        }
+        return nil
+    }
+
+    /// Closes the preview session without committing it.
+    func previewClose() { end() }
 
     // MARK: Helpers
 

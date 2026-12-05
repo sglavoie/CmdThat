@@ -3,18 +3,24 @@ import CmdThatCore
 import SwiftUI
 
 /// A borderless, non-activating floating panel: it never takes focus from the frontmost app.
+/// It covers the whole screen, menu bar and Dock included, the way LaunchGrid's Full Screen mode does.
 final class HUDPanel<Content: View>: NSPanel {
-    let hosting: NSHostingView<Content>
+    let hosting: NSHostingView<FullScreenHUD<Content>>
 
     init(rootView: Content) {
-        hosting = NSHostingView(rootView: rootView)
-        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        hosting = NSHostingView(rootView: FullScreenHUD(content: rootView))
+        // The panel's frame is the screen's; the content must not resize it.
+        hosting.sizingOptions = []
+        super.init(contentRect: .zero, styleMask: [.borderless, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: true)
         isFloatingPanel = true
+        // Above the menu bar and the Dock.
         level = .popUpMenu
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         backgroundColor = .clear
         isOpaque = false
-        hasShadow = true
+        hasShadow = false
+        // The content is always drawn light-on-dark over the dimmed backdrop.
+        appearance = NSAppearance(named: .darkAqua)
         ignoresMouseEvents = true
         hidesOnDeactivate = false
         animationBehavior = .none
@@ -25,34 +31,39 @@ final class HUDPanel<Content: View>: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
-    /// Renders `view`, sizes the panel to fit, and centers it on `screen`.
+    /// Renders `view` and fills `screen` with the panel.
     func present(_ view: Content, on screen: NSScreen) {
-        hosting.rootView = view
-        hosting.layoutSubtreeIfNeeded()
-        let frame = ScreenGeometry.centered(size: hosting.fittingSize, in: screen.visibleFrame)
-        setFrame(frame, display: true)
+        hosting.rootView = FullScreenHUD(content: view)
+        if frame != screen.frame { setFrame(screen.frame, display: true) }
         if !isVisible { orderFrontRegardless() }
+    }
+}
+
+/// Fills the screen with a blurred, dimmed backdrop and centers `content` on it.
+struct FullScreenHUD<Content: View>: View {
+    var content: Content
+
+    var body: some View {
+        ZStack {
+            VisualEffect()
+            Color.black.opacity(0.25) // LaunchGrid's default dimming
+            content
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea()
     }
 }
 
 private struct VisualEffect: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
         let v = NSVisualEffectView()
-        v.material = .hudWindow
+        v.material = .fullScreenUI
         v.blendingMode = .behindWindow
         v.state = .active
         return v
     }
 
     func updateNSView(_: NSVisualEffectView, context: Context) {}
-}
-
-private extension View {
-    func hudBackground() -> some View {
-        background(VisualEffect())
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.12)))
-    }
 }
 
 // MARK: Switcher (alt+tab)
@@ -96,7 +107,6 @@ struct SwitcherView: View {
             }
         }
         .padding(14)
-        .hudBackground()
         .fixedSize()
     }
 
@@ -201,7 +211,6 @@ struct OverviewView: View {
             footer
         }
         .padding(16)
-        .hudBackground()
         .fixedSize()
     }
 

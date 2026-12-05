@@ -57,6 +57,7 @@ Debug flags (run them through `open` so they get the app's own permissions):
 ```sh
 open -W --stdout /dev/stdout ~/Applications/CmdThat.app --args --dump              # window model
 open -W --stdout /dev/stdout ~/Applications/CmdThat.app --args --login-item status # on | off | status
+open -n -W --stdout /dev/stdout ~/Applications/CmdThat.app --args --preview DIR  # shows both panels, prints their frames, saves DIR/{switcher,overview}.png
 /usr/bin/log show --last 5m --predicate 'subsystem == "com.sglavoie.cmdthat"' --style compact
 ```
 
@@ -97,7 +98,7 @@ keyboard). While secure input is on, macOS hides keys from every event tap, so t
 | Ordering | `WindowOrdering` | Front-to-back from `CGWindowListCopyWindowInfo`; windows not on screen are on another Space unless minimized or the app is hidden. |
 | Thumbnails | `ThumbnailService.swift` | ScreenCaptureKit, last image cached so minimized windows still show one. |
 | Focusing | `WindowActions.swift` | Private SkyLight calls (as AltTab and Hammerspoon do), looked up at runtime with a public-API fallback, because background apps can no longer reliably activate others. |
-| UI | `Views.swift`, `SessionController.swift` | Non-activating `NSPanel`s hosting SwiftUI, on the screen of the frontmost window. |
+| UI | `Views.swift`, `SessionController.swift` | Non-activating `NSPanel`s hosting SwiftUI that fill the screen of the frontmost window (menu bar and Dock covered, like LaunchGrid's Full Screen mode). |
 
 ## Manual test checklist
 

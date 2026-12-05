@@ -197,6 +197,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showPermissions: { [weak self] in self?.showPermissionsWindow() }
         )
         store.start()
+        if let i = CommandLine.arguments.firstIndex(of: "--preview") {
+            let dir = URL(fileURLWithPath: CommandLine.arguments.dropFirst(i + 1).first ?? NSTemporaryDirectory())
+            Task { @MainActor in
+                await controller.preview(into: dir)
+                exit(0)
+            }
+            return
+        }
         startTapIfPossible()
         statusItem.updateIcon()
 
