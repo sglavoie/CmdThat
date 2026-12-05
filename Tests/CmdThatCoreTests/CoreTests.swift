@@ -25,6 +25,21 @@ import Testing
         #expect(KeyMapper.map(keyCode: KeyCode.w, shift: false, characters: "∑") == .letter("w"))
         #expect(KeyMapper.map(keyCode: 99, shift: false, characters: nil) == .other)
     }
+
+    @Test func vimKeysMoveLikeArrows() {
+        #expect(KeyMapper.map(keyCode: KeyCode.h, shift: false, characters: "h") == .left)
+        #expect(KeyMapper.map(keyCode: KeyCode.j, shift: false, characters: "j") == .down)
+        #expect(KeyMapper.map(keyCode: KeyCode.k, shift: true, characters: "K") == .up)
+        #expect(KeyMapper.map(keyCode: KeyCode.l, shift: false, characters: "l") == .right)
+        // By position when the layout gives no usable character (alt turns h into ˙).
+        #expect(KeyMapper.map(keyCode: KeyCode.h, shift: false, characters: "˙") == .left)
+        #expect(KeyMapper.map(keyCode: KeyCode.l, shift: false, characters: nil) == .right)
+        // H no longer minimizes in the overview; it moves.
+        var m = OverviewMachine(isMinimized: [false, false], columns: 2, selected: 1)
+        #expect(m.handle(KeyMapper.map(keyCode: KeyCode.h, shift: false, characters: "h")) == .changed)
+        #expect(m.selected == 0 && m.marks.isEmpty)
+        #expect(m.handle(.letter("h")) == .unchanged)
+    }
 }
 
 @Suite struct SwitcherMachineTests {
@@ -112,7 +127,7 @@ import Testing
         var m = OverviewMachine(isMinimized: [false, false], columns: 2)
         _ = m.handle(.letter("m"))
         #expect(m.marks == [0: .minimize])
-        _ = m.handle(.letter("h")) // same action (H == M) unmarks
+        _ = m.handle(.letter("m")) // same action again unmarks
         #expect(m.marks.isEmpty)
         _ = m.handle(.letter("w"))
         #expect(m.marks == [0: .close])

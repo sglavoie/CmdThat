@@ -24,8 +24,8 @@ An app with no windows is in the row; ↓ on it does nothing.
 
 ## ⌥\`: current app's windows
 
-- Grid of thumbnails (minimized windows dimmed, showing their last cached thumbnail), arrow-key navigation.
-- While ⌥ is held: **H or M** minimize the selected window, **W** closes it, **Q** quits the app.
+- Grid of thumbnails (minimized windows dimmed, showing their last cached thumbnail), arrow-key or h/j/k/l navigation.
+- While ⌥ is held: **M** minimizes the selected window, **W** closes it, **Q** quits the app.
 - Deferred: each action only marks the window; nothing happens until ⌥ is released. esc cancels
   all marks. Pressing the same key again unmarks; a different key replaces the mark.
 - On release: apply marks, then raise the selected window if it isn't marked.

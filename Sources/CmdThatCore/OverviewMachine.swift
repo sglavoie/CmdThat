@@ -44,7 +44,7 @@ public struct OverviewMachine: Equatable, Sendable {
             selected = GridNavigation.move(selected, count: count, columns: columns, key: key)
         case .grave(let reverse), .tab(let reverse):
             if count > 0 { selected = ((selected + (reverse ? -1 : 1)) % count + count) % count }
-        case .letter("h"), .letter("m"):
+        case .letter("m"):
             if count > 0, !isMinimized[selected] { toggle(.minimize) }
         case .letter("w"):
             if count > 0 { toggle(.close) }

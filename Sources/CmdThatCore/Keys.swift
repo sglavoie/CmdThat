@@ -8,6 +8,9 @@ public enum KeyCode {
     public static let down: UInt16 = 125
     public static let up: UInt16 = 126
     public static let h: UInt16 = 4
+    public static let j: UInt16 = 38
+    public static let k: UInt16 = 40
+    public static let l: UInt16 = 37
     public static let m: UInt16 = 46
     public static let w: UInt16 = 13
     public static let q: UInt16 = 12
@@ -48,13 +51,27 @@ public enum KeyMapper {
         default: break
         }
         if isGrave(keyCode: keyCode, characters: characters) { return .grave(reverse: shift) }
-        if let c = characters?.lowercased().first, c.isASCII, c.isLetter { return .letter(c) }
+        if let c = characters?.lowercased().first, c.isASCII, c.isLetter { return vimMotion(c) ?? .letter(c) }
         switch keyCode {
-        case KeyCode.h: return .letter("h")
+        case KeyCode.h: return .left
+        case KeyCode.j: return .down
+        case KeyCode.k: return .up
+        case KeyCode.l: return .right
         case KeyCode.m: return .letter("m")
         case KeyCode.w: return .letter("w")
         case KeyCode.q: return .letter("q")
         default: return .other
+        }
+    }
+
+    /// Vim motions: h/j/k/l move like ←/↓/↑/→.
+    private static func vimMotion(_ c: Character) -> SessionKey? {
+        switch c {
+        case "h": return .left
+        case "j": return .down
+        case "k": return .up
+        case "l": return .right
+        default: return nil
         }
     }
 }

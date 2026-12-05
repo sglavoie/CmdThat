@@ -14,11 +14,11 @@ cmd+tab and cmd+\` are left alone.
 
 | Key (⌥ held) | Effect |
 |---|---|
-| ⇥ / ⇧⇥, ← / → | Move between apps (wraps) |
-| ↓ | Open the selected app's window list |
-| ↑ / ↓ in the list | Move between windows (minimized ones are last and dimmed) |
-| ↑ on the first window | Back to the app row |
-| ← / → in the list | Next/previous app, list stays open |
+| ⇥ / ⇧⇥, ← / → (H / L) | Move between apps (wraps) |
+| ↓ (J) | Open the selected app's window list |
+| ↑ / ↓ (K / J) in the list | Move between windows (minimized ones are last and dimmed) |
+| ↑ (K) on the first window | Back to the app row |
+| ← / → (H / L) in the list | Next/previous app, list stays open |
 | esc | Cancel |
 | release ⌥ | Activate the app, or raise the selected window (un-minimizing it) |
 
@@ -28,12 +28,14 @@ A quick ⌥⇥ (under 150 ms) switches to the previous app without showing the p
 
 | Key (⌥ held) | Effect |
 |---|---|
-| ← → ↑ ↓, \` / ⇧\` | Select a window |
-| M or H | Mark for minimize (again to unmark) |
+| ← → ↑ ↓ (H L K J), \` / ⇧\` | Select a window |
+| M | Mark for minimize (again to unmark) |
 | W | Mark for close (again to unmark) |
 | Q | Quit the app on release (again to undo) |
 | esc | Cancel everything |
 | release ⌥ | Apply marks, then raise the selected window if it isn't marked |
+
+H, J, K and L move like the arrow keys in both panels, Vim-style.
 
 Nothing happens until you release ⌥, so esc undoes a misfire.
 

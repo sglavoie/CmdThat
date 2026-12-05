@@ -288,7 +288,7 @@ struct OverviewView: View {
     }
 
     private var footer: some View {
-        Text("←→↑↓ select   M / H minimize   W close   Q quit app   esc cancel   release ⌥ to apply")
+        Text("←→↑↓ / hjkl select   M minimize   W close   Q quit app   esc cancel   release ⌥ to apply")
             .font(.system(size: 11))
             .foregroundStyle(.secondary)
     }
