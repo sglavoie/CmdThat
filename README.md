@@ -2,6 +2,8 @@
 
 A keyboard-first app and window switcher for macOS, living in the menu bar.
 
+![CmdThat: ⌥⇥ lists apps in recent order with the selected app's windows below; W and M mark windows to close and minimize, 1 pins a window, and releasing ⌥ applies it all. ⌥\` shows the current app's windows as thumbnails, ⌥1 jumps to the pinned window and back, and T tags windows of three apps that then tile the screen.](docs/images/demo.svg)
+
 - **⌥⇥ (alt+tab):** apps in most-recently-used order; the selected app's windows are listed below
   the apps, ready to drill into, minimize, close, or quit.
 - **⌥\` (alt+backtick):** a thumbnail overview of the current app's windows, where you can
@@ -12,6 +14,17 @@ A keyboard-first app and window switcher for macOS, living in the menu bar.
   **⌥1 … ⌥9** jumps straight to it from anywhere, without opening a panel.
 
 cmd+tab and cmd+\` are left alone.
+
+## Install
+
+With Homebrew (macOS 15 Sequoia or later):
+
+```sh
+brew install --cask sglavoie/tap/cmdthat
+```
+
+On first launch CmdThat asks for Accessibility (and, optionally, Screen Recording for the
+overview's thumbnails); see [Permissions](#permissions). Upgrade with `brew upgrade --cask cmdthat`.
 
 ## Keys
 
@@ -120,8 +133,33 @@ open -n -W --stdout /dev/stdout ~/Applications/CmdThat.app --args --preview DIR 
 Accessibility and Screen Recording grants to the signature, so use the same certificate for every
 build (override with `SIGN_IDENTITY=<sha1>`); ad-hoc builds lose their permissions on each rebuild.
 
-For distribution, `NOTARY_PROFILE=<profile> scripts/notarize.sh` builds with your Developer ID,
-notarizes, staples, and zips (see the script header for the one-time `notarytool` setup).
+The README animation is drawn by `Sources/ReadmeDemo`, which runs a scripted session through
+CmdThatCore's real state machines and writes every frame in vector. After changing what the panels
+show, run `just readme-media` and commit `docs/images/demo.svg`; `just check` (and CI) fail while
+it is stale.
+
+## Releasing
+
+```sh
+just release patch   # or minor, major, or an exact vX.Y.Z
+```
+
+`scripts/release.sh` refuses unless `main` is clean, matches `origin/main`, has commits since the
+last tag, and passed CI (`--force` skips the CI check; `--yes` skips the prompt; `--no-watch`
+returns once the tag is pushed). It tags and pushes the next version, which starts
+`.github/workflows/release.yml`: a universal CmdThat.app, signed with a Developer ID, notarized and
+stapled, is published as a GitHub release, and then `Casks/cmdthat.rb` in
+[sglavoie/homebrew-tap](https://github.com/sglavoie/homebrew-tap) moves to it. The script follows
+the run and confirms the cask's new version.
+
+The workflow needs these repository secrets: `MACOS_DEVELOPER_ID_P12` (base64 of the Developer ID
+Application certificate and key) and `MACOS_DEVELOPER_ID_P12_PASSWORD`; `MACOS_NOTARY_KEY` (base64
+of an App Store Connect API key's .p8), `MACOS_NOTARY_KEY_ID` and `MACOS_NOTARY_ISSUER_ID`; and
+`HOMEBREW_TAP_GITHUB_TOKEN`, a fine-grained token with contents: write on the tap.
+
+To build the same notarized zip locally:
+`NOTARY_PROFILE=<profile> scripts/package-release.sh 1.2.3 build/CmdThat.zip` (see the script
+header for the one-time `notarytool` setup).
 
 ## Permissions
 

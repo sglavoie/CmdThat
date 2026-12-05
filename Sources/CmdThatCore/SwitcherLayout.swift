@@ -50,7 +50,7 @@ public struct SwitcherListLayout: Equatable {
     /// The list's height, mirroring `SwitcherView.windowList`: 2pt stack spacing between
     /// items; a header in 11/13 of the title font with 2pt (scaled) below it; rows of the
     /// title font with 5pt (scaled) above and below; "more" lines like the header.
-    static func height(rows: Int, moreLines: Int, font: CGFloat, lineHeight: CGFloat) -> CGFloat {
+    public static func height(rows: Int, moreLines: Int, font: CGFloat, lineHeight: CGFloat) -> CGFloat {
         let s = font / minFont
         let small = (11 * s * lineHeight).rounded(.up)
         let header = small + 2 * s
