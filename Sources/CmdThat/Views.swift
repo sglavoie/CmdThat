@@ -142,6 +142,22 @@ struct TileBadge: View {
     }
 }
 
+/// The "⌥n" badge on a window pinned to slot n: alt+n jumps to it from anywhere.
+struct PinBadge: View {
+    var slot: Int
+    var scale: CGFloat = 1
+
+    static let color = Color.indigo
+
+    var body: some View {
+        Label("⌥\(slot)", systemImage: "pin.fill")
+            .font(.system(size: 11 * scale, weight: .semibold))
+            .padding(.horizontal, 7 * scale).padding(.vertical, 2 * scale)
+            .background(Capsule().fill(Self.color.opacity(0.9)))
+            .foregroundStyle(.white)
+    }
+}
+
 // MARK: Switcher (alt+tab)
 
 struct SwitcherViewState {
@@ -169,6 +185,10 @@ struct SwitcherViewState {
     var tiles: [CGWindowID: Int] = [:]
     /// The lowest tile number among each app's tagged windows, for the app row.
     var appTiles: [pid_t: Int] = [:]
+    /// Pinned windows of the selected app, by window ID: their slot (1–9).
+    var pins: [CGWindowID: Int] = [:]
+    /// The lowest slot pinned to each app's windows, for the app row.
+    var appPins: [pid_t: Int] = [:]
     var tilePreview: TilePreview?
     var tileWidth: CGFloat = 100
     /// The selected app's windows (a visible slice of them); nil when it has none.
@@ -203,7 +223,7 @@ struct SwitcherView: View {
             if let preview = state.tilePreview {
                 TilePreviewView(preview: preview).fixedSize()
             }
-            Text("M minimize   W close   T tile   Q quit app   esc cancel   release ⌥ to apply")
+            Text("M minimize   W close   T tile   1–9 pin   Q quit app   esc cancel   release ⌥ to apply")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
         }
@@ -235,6 +255,13 @@ struct SwitcherView: View {
                         Image(systemName: "\(n).circle.fill")
                             .font(.system(size: max(14, icon * 0.28), weight: .semibold))
                             .foregroundStyle(.white, .teal)
+                    }
+                }
+                .overlay(alignment: .topLeading) {
+                    if let n = state.appPins[app.id] {
+                        Image(systemName: "\(n).circle.fill")
+                            .font(.system(size: max(14, icon * 0.28), weight: .semibold))
+                            .foregroundStyle(.white, PinBadge.color)
                     }
                 }
                 .overlay(alignment: .topTrailing) {
@@ -276,6 +303,9 @@ struct SwitcherView: View {
                         .truncationMode(.middle)
                         .strikethrough(mark == .close)
                     Spacer(minLength: 12 * s)
+                    if let n = state.pins[w.id] {
+                        PinBadge(slot: n, scale: s)
+                    }
                     if let mark {
                         markBadge(mark)
                     } else if let n = state.tiles[w.id] {
@@ -323,6 +353,8 @@ struct OverviewViewState {
         let mark: WindowMark?
         /// Its place in the tile layout (T), from 1.
         let tile: Int?
+        /// The pin slot (1–9) it is pinned to.
+        let pin: Int?
     }
 
     var appName = ""
@@ -415,6 +447,9 @@ struct OverviewView: View {
             .overlay(alignment: .topLeading) {
                 if let n = card.tile { TileBadge(number: n, scale: 1.15).padding(8) }
             }
+            .overlay(alignment: .bottomLeading) {
+                if let n = card.pin { PinBadge(slot: n, scale: 1.15).padding(8) }
+            }
             Text(card.title.isEmpty ? "Untitled window" : card.title)
                 .font(.system(size: 12, weight: selected ? .semibold : .regular))
                 .lineLimit(1)
@@ -443,7 +478,7 @@ struct OverviewView: View {
     }
 
     private var footer: some View {
-        Text("←→↑↓ / hjkl select   M minimize   W close   T tile   Q quit app   esc cancel   release ⌥ to apply")
+        Text("←→↑↓ / hjkl select   M minimize   W close   T tile   1–9 pin   Q quit app   esc cancel   release ⌥ to apply")
             .font(.system(size: 11))
             .foregroundStyle(.secondary)
     }

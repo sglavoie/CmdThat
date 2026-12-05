@@ -64,7 +64,7 @@ public struct OverviewMachine: Equatable, Sendable {
             if count > 0, tiles.toggle(selected), tiles.contains(selected) { marks[selected] = nil }
         case .letter("T"):
             tiles.cycleLayout()
-        case .letter, .other:
+        case .letter, .digit, .other:
             break
         }
         return self == before ? .unchanged : .changed

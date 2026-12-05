@@ -73,7 +73,7 @@ public struct SwitcherMachine: Equatable, Sendable {
             case .window(_, let w):
                 selection = .window(app: i, window: ((w + (reverse ? -1 : 1)) % n + n) % n)
             }
-        case .letter, .other:
+        case .letter, .digit, .other:
             break
         }
         return selection == old ? .unchanged : .changed

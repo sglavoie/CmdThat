@@ -8,6 +8,8 @@ A keyboard-first app and window switcher for macOS, living in the menu bar.
   minimize, close, or quit without touching the mouse.
 - **Tile marks:** in either panel, tag windows with T and release ⌥: they share the screen, in
   the order you tagged them.
+- **Pins:** in either panel, press 1–9 to pin the selected window to that slot; from then on
+  **⌥1 … ⌥9** jumps straight to it from anywhere, without opening a panel.
 
 cmd+tab and cmd+\` are left alone.
 
@@ -28,6 +30,7 @@ cmd+tab and cmd+\` are left alone.
 | Q | Quit the selected app on release (again to undo); works for several apps |
 | T | Tag the selected window for tiling (again to untag); on the app row, tags the app's front window |
 | ⇧T | Next layout for the tagged windows |
+| 1–9 | Pin the selected window to that slot (same digit again to unpin); on the app row, pins the app's front window |
 | esc | Cancel everything |
 | release ⌥ | Apply marks, then activate the app or raise the selected window (un-minimizing it), unless it is marked; with tiles, lay them out and raise them instead |
 
@@ -44,6 +47,7 @@ A quick ⌥⇥ (under 150 ms) switches to the previous app without showing the p
 | W | Mark for close (again to unmark) |
 | Q | Quit the app on release (again to undo) |
 | T / ⇧T | Tag the selected window for tiling (again to untag) / next layout |
+| 1–9 | Pin the selected window to that slot (same digit again to unpin) |
 | esc | Cancel everything |
 | release ⌥ | Apply marks, then raise the selected window if it isn't marked; with tiles, lay them out and raise them instead |
 
@@ -69,7 +73,26 @@ Tagging a window replaces its M or W mark and the other way round; windows of an
 quit are left out. Minimized windows are restored into their place; full-screen ones are skipped.
 Quick recipe: ⌥⇥ to an app, T, ⇥ to another, T, release: the two apps sit side by side.
 
-Nothing happens until you release ⌥, so esc undoes a misfire.
+### Pins
+
+Press a digit (1–9) in either panel to pin the selected window to that slot; a window holds one
+slot at most, and pinning another window to a held slot replaces it. Pinned windows show their
+slot (📌 ⌥2) in the list and on the overview's cards, and app icons show their lowest slot.
+
+| Key (no panel open) | Effect |
+|---|---|
+| ⌥1 … ⌥9 | Go to the window pinned to that slot, un-minimizing it and switching Space as needed |
+| the same ⌥n again | Go back to the window you jumped from (and again to return: a two-key toggle) |
+
+- Only pinned slots are taken: ⌥ plus an empty slot's digit still types ¡ ™ £ and so on.
+- Digits are read by position, so the slots are the same on AZERTY or any other layout.
+- A pin whose window closed goes to its app's front window; if the app quit, ⌥n launches it.
+- Pins are saved and survive relaunches. After an app or CmdThat restarts, a pin finds its window
+  again by its title when nothing else changed; until then it goes to the app.
+- The menu bar icon lists the pins: click one to jump, hold ⌥ to turn the lines into Unpin, or
+  Unpin All.
+
+Nothing happens until you release ⌥, so esc undoes a misfire (pins included).
 
 Taking over ⌥\` means it no longer types a grave accent (à, è) on US layouts.
 

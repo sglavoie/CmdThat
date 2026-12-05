@@ -88,11 +88,13 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let tapRunning: () -> Bool
     private let showPermissions: () -> Void
+    private let pins: PinService
     private var secureInputOn = false
 
-    init(tapRunning: @escaping () -> Bool, showPermissions: @escaping () -> Void) {
+    init(tapRunning: @escaping () -> Bool, showPermissions: @escaping () -> Void, pins: PinService) {
         self.tapRunning = tapRunning
         self.showPermissions = showPermissions
+        self.pins = pins
         super.init()
         let menu = NSMenu()
         menu.delegate = self
@@ -132,11 +134,13 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         } else if secureInputOn {
             status = "Hotkeys paused: secure input is on (a password field or an app is holding the keyboard)"
         } else {
-            status = "⌥⇥ switch apps · ⌥` app windows"
+            status = "⌥⇥ switch apps · ⌥` app windows · ⌥1–9 pins"
         }
         let statusItem = NSMenuItem(title: status, action: nil, keyEquivalent: "")
         statusItem.isEnabled = false
         menu.addItem(statusItem)
+        menu.addItem(.separator())
+        addPins(to: menu)
         menu.addItem(.separator())
 
         if !Permissions.accessibility || !Permissions.screenRecording {
@@ -149,6 +153,40 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit CmdThat", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
+
+    /// One line per pin, to jump to it; holding ⌥ turns each into "Unpin".
+    private func addPins(to menu: NSMenu) {
+        let board = pins.board
+        guard !board.isEmpty else {
+            let hint = NSMenuItem(title: "No pins: press 1–9 in ⌥⇥ or ⌥` to pin a window", action: nil, keyEquivalent: "")
+            hint.isEnabled = false
+            menu.addItem(hint)
+            return
+        }
+        let header = NSMenuItem(title: "Pins (hold ⌥ to unpin)", action: nil, keyEquivalent: "")
+        header.isEnabled = false
+        menu.addItem(header)
+        for slot in board.pins.keys.sorted() {
+            guard let pin = board[slot] else { continue }
+            let label = pin.title.isEmpty ? pin.appName : "\(pin.appName): \(pin.title)"
+            let short = label.count > 60 ? String(label.prefix(59)) + "…" : label
+            let go = NSMenuItem(title: "⌥\(slot)  \(short)", action: #selector(jumpToPin(_:)), keyEquivalent: "")
+            go.target = self
+            go.tag = slot
+            menu.addItem(go)
+            let unpin = NSMenuItem(title: "Unpin ⌥\(slot)  \(short)", action: #selector(unpin(_:)), keyEquivalent: "")
+            unpin.target = self
+            unpin.tag = slot
+            unpin.isAlternate = true
+            unpin.keyEquivalentModifierMask = .option
+            menu.addItem(unpin)
+        }
+        menu.addItem(withTitle: "Unpin All", action: #selector(unpinAll), keyEquivalent: "").target = self
+    }
+
+    @objc private func jumpToPin(_ sender: NSMenuItem) { pins.jump(sender.tag) }
+    @objc private func unpin(_ sender: NSMenuItem) { pins.unpin(sender.tag) }
+    @objc private func unpinAll() { pins.clear() }
 
     @objc private func openPermissions() { showPermissions() }
 
@@ -176,6 +214,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let thumbnails = ThumbnailService()
     private let tapState = TapState()
     private var controller: SessionController!
+    private var pins: PinService!
     private var tap: EventTap!
     private var statusItem: StatusItemController!
     private let permissions = PermissionsModel()
@@ -188,13 +227,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.25)
 
         appLog.notice("launched: accessibility=\(Permissions.accessibility) screenRecording=\(Permissions.screenRecording)")
-        controller = SessionController(store: store, thumbnails: thumbnails, tapState: tapState)
+        // The self-test starts with no pins and saves none: the user's must not move or answer its keys.
+        pins = PinService(store: store, tapState: tapState, persists: !CommandLine.arguments.contains("--selftest-switcher"))
+        controller = SessionController(store: store, pins: pins, thumbnails: thumbnails, tapState: tapState)
         tap = EventTap(state: tapState) { [weak self] event in
             DispatchQueue.main.async { self?.controller.handle(event) }
         }
         statusItem = StatusItemController(
             tapRunning: { [weak self] in self?.tap.isRunning ?? false },
-            showPermissions: { [weak self] in self?.showPermissionsWindow() }
+            showPermissions: { [weak self] in self?.showPermissionsWindow() },
+            pins: pins
         )
         store.start()
         if let i = CommandLine.arguments.firstIndex(of: "--preview") {

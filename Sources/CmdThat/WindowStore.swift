@@ -11,6 +11,7 @@ struct WindowSnapshot {
 
 struct AppSnapshot {
     let pid: pid_t
+    let bundleID: String?
     let name: String
     let icon: NSImage
     let isHidden: Bool
@@ -284,6 +285,7 @@ final class WindowStore {
     func appSnapshot(_ app: NSRunningApplication, onscreen: OnscreenWindows) -> AppSnapshot {
         AppSnapshot(
             pid: app.processIdentifier,
+            bundleID: app.bundleIdentifier,
             name: app.localizedName ?? "App \(app.processIdentifier)",
             icon: app.icon ?? NSWorkspace.shared.icon(for: .application),
             isHidden: app.isHidden,
@@ -298,6 +300,13 @@ final class WindowStore {
             .compactMap { r in
                 elements[r.id].map { WindowSnapshot(id: r.id, title: r.title, isMinimized: r.isMinimized, element: $0) }
             }
+    }
+
+    /// Every cached window of `pid`, on any Space, minimized ones included, in Accessibility's order.
+    func allWindows(for pid: pid_t) -> [WindowSnapshot] {
+        (windowsByPid[pid] ?? []).map {
+            WindowSnapshot(id: $0.record.id, title: $0.record.title, isMinimized: $0.record.isMinimized, element: $0.element)
+        }
     }
 
     // MARK: Debug dump (milestone 2): `CmdThat --dump`

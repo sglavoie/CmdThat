@@ -6,8 +6,10 @@ import ScreenCaptureKit
 /// overview, as alt+tab and alt+` would, prints each panel's frame (AppKit's and the window
 /// server's) against its screen, and saves a screenshot of each to DIR. "switcher-marks" presses
 /// ↓ W ↓ M Q in the switcher to show its marks; "switcher-tiles" tags three apps' front windows with
-/// T and opens the list; "overview-tiles" tags the first window and picks the next layout (⇧T). Never
-/// acts on a window: nothing is committed.
+/// T and opens the list; "overview-tiles" tags the first window and picks the next layout (⇧T);
+/// "switcher-pins" pins one app's front window to 1 and the next app's first window to 2;
+/// "overview-pins" pins the first window to 3. Never
+/// acts on a window or changes a pin: nothing is committed.
 /// Run as the bundle so the app's own Screen Recording grant applies.
 extension SessionController {
     func preview(into dir: URL) async {
@@ -15,8 +17,10 @@ extension SessionController {
             "switcher-marks": [.down, .letter("w"), .down, .letter("m"), .letter("q")],
             "switcher-tiles": [.letter("t"), .tab(reverse: false), .letter("t"), .tab(reverse: false), .letter("t"), .down],
             "overview-tiles": [.letter("t"), .letter("T")],
+            "switcher-pins": [.digit(1), .tab(reverse: false), .down, .digit(2)],
+            "overview-pins": [.digit(3)],
         ]
-        for kind in ["switcher", "overview", "switcher-marks", "switcher-tiles", "overview-tiles"] {
+        for kind in ["switcher", "overview", "switcher-marks", "switcher-tiles", "overview-tiles", "switcher-pins", "overview-pins"] {
             guard let panel = previewOpen(kind.hasPrefix("switcher") ? "switcher" : "overview") else {
                 print("\(kind): no session (nothing to show)")
                 continue

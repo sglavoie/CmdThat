@@ -14,6 +14,8 @@ final class SessionController {
         var screen: NSScreen
         var shown = false
         var marks = SwitcherMarks()
+        /// The pins as edited in this session (digits); they replace the real ones on release.
+        var pins: PinBoard
 
         /// The highlighted window, once the list is entered.
         var selectedWindow: WindowSnapshot? {
@@ -46,6 +48,8 @@ final class SessionController {
         var cardWidth: CGFloat
         /// Whether the cards were sized to leave room for the tile preview.
         var roomForTiles = false
+        /// The pins as edited in this session (digits); they replace the real ones on release.
+        var pins: PinBoard
     }
 
     private enum Session {
@@ -55,6 +59,7 @@ final class SessionController {
     }
 
     private let store: WindowStore
+    private let pins: PinService
     private let thumbnails: ThumbnailService
     private let tapState: TapState
     private let switcherPanel = HUDPanel(rootView: SwitcherView(state: SwitcherViewState()))
@@ -67,8 +72,9 @@ final class SessionController {
 
     private func mayAct(on pid: pid_t) -> Bool { onlyActOn.map { $0 == pid } ?? true }
 
-    init(store: WindowStore, thumbnails: ThumbnailService, tapState: TapState) {
+    init(store: WindowStore, pins: PinService, thumbnails: ThumbnailService, tapState: TapState) {
         self.store = store
+        self.pins = pins
         self.thumbnails = thumbnails
         self.tapState = tapState
         store.onChange = { [weak self] in self?.storeChanged() }
@@ -88,6 +94,10 @@ final class SessionController {
         case .altReleased(let token):
             guard token == currentToken else { return }
             commit()
+        case .jumpToPin(let slot):
+            // The tap sends these only while idle; a session opened since then wins.
+            guard case .idle = session, let pin = pins.board[slot], mayAct(on: pin.pid) else { return }
+            pins.jump(slot)
         }
     }
 
@@ -112,7 +122,8 @@ final class SessionController {
         let screen = targetScreen(onscreen)
         let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
         log.notice("switcher screen: \(screen.localizedName, privacy: .public) \(NSStringFromRect(screen.frame), privacy: .public) front=\(front, privacy: .public)")
-        session = .switcher(SwitcherSession(token: token, machine: machine, apps: apps, screen: screen))
+        pins.reconcile(apps)
+        session = .switcher(SwitcherSession(token: token, machine: machine, apps: apps, screen: screen, pins: pins.board))
         store.refreshAll() // live-updates window lists while the switcher is open
         // A quick alt+tab switches without the panel ever appearing.
         let work = DispatchWorkItem { [weak self] in self?.showSwitcher() }
@@ -145,6 +156,12 @@ final class SessionController {
         state.selectedApp = app.pid
         state.quitApps = s.marks.quitApps
         state.marks = s.marks.windows
+        for a in s.apps[visible] {
+            if let n = a.windows.compactMap({ s.pins.slot(of: $0.id, pid: a.pid) }).min() { state.appPins[a.pid] = n }
+        }
+        for w in app.windows {
+            if let n = s.pins.slot(of: w.id, pid: app.pid) { state.pins[w.id] = n }
+        }
         let tiled = s.tiledWindows
         for (n, t) in tiled.enumerated() {
             state.tiles[t.window.id] = n + 1
@@ -211,6 +228,7 @@ final class SessionController {
         let onscreen = OnscreenWindows.current()
         let app = store.appSnapshot(front, onscreen: onscreen)
         let screen = targetScreen(onscreen)
+        pins.reconcile([app])
 
         let count = app.windows.count
         let columns = GridNavigation.columns(forCount: count, maxColumns: max(1, Int((screen.frame.width * 0.9) / 220)))
@@ -220,7 +238,7 @@ final class SessionController {
         log.notice("overview screen: \(screen.localizedName, privacy: .public) \(NSStringFromRect(screen.frame), privacy: .public)")
         let s = OverviewSession(
             token: token, machine: OverviewMachine(isMinimized: app.windows.map(\.isMinimized), columns: columns),
-            app: app, screen: screen, cardWidth: cardWidth
+            app: app, screen: screen, cardWidth: cardWidth, pins: pins.board
         )
         session = .overview(s)
         renderOverview(s)
@@ -258,7 +276,7 @@ final class SessionController {
         state.cards = s.app.windows.enumerated().map { i, w in
             .init(
                 id: w.id, title: w.title, isMinimized: w.isMinimized, thumbnail: thumbnails.cached(w.id),
-                mark: s.machine.marks[i], tile: tiles.number(of: i)
+                mark: s.machine.marks[i], tile: tiles.number(of: i), pin: s.pins.slot(of: w.id, pid: s.app.pid)
             )
         }
         if let layout = tiles.layout(forCount: tiles.order.count) {
@@ -275,6 +293,10 @@ final class SessionController {
             return
         case .switcher(var s):
             var response = s.machine.handle(key)
+            if case .digit(let n) = key, let window = s.selectedWindow ?? s.appFrontWindow {
+                // On the app row, a digit pins the app's front window, as T tags it.
+                if s.pins.toggle(n, window: Self.pinned(window, of: s.apps[s.machine.appIndex])) { response = .changed }
+            }
             if key.isLetter {
                 let app = s.apps[s.machine.appIndex]
                 let target = s.selectedWindow.map { SwitcherMarks.Target(id: $0.id, isMinimized: $0.isMinimized) }
@@ -291,7 +313,11 @@ final class SessionController {
                 renderSwitcher(s)
             }
         case .overview(var s):
-            let response = s.machine.handle(key)
+            var response = s.machine.handle(key)
+            if case .digit(let n) = key, s.app.windows.indices.contains(s.machine.selected),
+               s.pins.toggle(n, window: Self.pinned(s.app.windows[s.machine.selected], of: s.app)) {
+                response = .changed
+            }
             if response == .cancel { log.notice("overview cancelled"); return end() }
             if s.roomForTiles == s.machine.tiles.isEmpty {
                 // The tile preview came or went: resize the cards around it.
@@ -312,6 +338,7 @@ final class SessionController {
         case .idle:
             break
         case .switcher(let s):
+            pins.replace(with: s.pins)
             applyMarks(s)
             let tiled = s.tiledWindows.filter { mayAct(on: $0.app.pid) }
             if let layout = s.marks.tiles.layout(forCount: tiled.count) {
@@ -329,6 +356,7 @@ final class SessionController {
                 WindowActions.activate(app)
             }
         case .overview(let s):
+            pins.replace(with: s.pins)
             guard mayAct(on: s.app.pid) else { return }
             let plan = s.machine.plan()
             let windows = s.app.windows
@@ -440,6 +468,10 @@ final class SessionController {
     func previewClose() { end() }
 
     // MARK: Helpers
+
+    private static func pinned(_ window: WindowSnapshot, of app: AppSnapshot) -> PinnedWindow {
+        PinnedWindow(windowID: window.id, pid: app.pid, bundleID: app.bundleID, appName: app.name, title: window.title)
+    }
 
     private func storeChanged() {
         guard case .switcher(var s) = session else { return }

@@ -6,7 +6,9 @@ import CmdThatCore
 ///
 /// It launches a copy of itself as a dummy app with two windows of its own (`--selftest-dummy`),
 /// then posts real key events: ⌥⇥ to the dummy, T ↓ ↓ T, release (its two windows tile side by
-/// side; their frames are printed against the expected ones), then ⌥⇥ to the dummy, ↓ W ↓ M,
+/// side; their frames are printed against the expected ones), then pins: ⌥⇥ to the dummy, ↓ 1,
+/// release (pins its front window to slot 1), ⌥⇥ ↓ ↓ release (focuses the other window), ⌥1 (back
+/// to the pinned one), ⌥1 again (back again); the focused window is printed after each. Then ⌥⇥ to the dummy, ↓ W ↓ M,
 /// release (one window closes, the other minimizes), then ⌥⇥ to the dummy, Q, release (the dummy
 /// is asked to quit). The dummy writes what
 /// happened to it into REPORT. Releasing alt acts on the dummy only (`onlyActOn`), so a session
@@ -44,6 +46,29 @@ enum SelfTest {
         try? await Task.sleep(for: .seconds(1.5))
         reportTiles(pid: dummy.processIdentifier)
 
+        print("selftest: round P (↓ 1: pin; ⌥1 jumps there, ⌥1 again goes back)")
+        guard await openSwitcher(on: dummy.processIdentifier, store: store) else { return }
+        await press(KeyCode.down)
+        let pinned = focusedTitle(pid: dummy.processIdentifier)
+        await press(KeyCode.digits[0])
+        altUp()
+        try? await Task.sleep(for: .seconds(1))
+        print("selftest: pinned to ⌥1: \(pinned)")
+        guard await openSwitcher(on: dummy.processIdentifier, store: store) else { return }
+        await press(KeyCode.down)
+        await press(KeyCode.down)
+        altUp()
+        try? await Task.sleep(for: .seconds(1))
+        print("selftest: focused before ⌥1: \(focusedTitle(pid: dummy.processIdentifier))")
+        for n in 1...2 {
+            altDown()
+            try? await Task.sleep(for: .milliseconds(400))
+            await press(KeyCode.digits[0])
+            altUp()
+            try? await Task.sleep(for: .seconds(1))
+            print("selftest: focused after ⌥1 #\(n): \(focusedTitle(pid: dummy.processIdentifier))")
+        }
+
         print("selftest: round 1 (↓ W ↓ M)")
         guard await openSwitcher(on: dummy.processIdentifier, store: store) else { return }
         await press(KeyCode.down)
@@ -62,6 +87,15 @@ enum SelfTest {
         print("selftest: dummy still running=\(dummy.isRunning)")
         print("selftest: dummy report:")
         print((try? String(contentsOf: report, encoding: .utf8)) ?? "(none)", terminator: "")
+    }
+
+    /// The title of the focused window, when it is `pid`'s; else which app has focus.
+    private static func focusedTitle(pid: pid_t) -> String {
+        guard let front = NSWorkspace.shared.frontmostApplication else { return "(no front app)" }
+        guard front.processIdentifier == pid else { return "(another app: \(front.localizedName ?? "?"))" }
+        let app = AXUIElementCreateApplication(pid)
+        guard let window: AXUIElement = app.attribute(kAXFocusedWindowAttribute) else { return "(no focused window)" }
+        return window.attribute(kAXTitleAttribute) ?? "(untitled)"
     }
 
     /// Prints the dummy's window frames and the frames a two-column layout should give them.

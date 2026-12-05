@@ -8,8 +8,14 @@ private let tapLog = Logger(subsystem: "com.sglavoie.cmdthat", category: "tap")
 /// Session state shared between the event-tap thread and the main thread.
 final class TapState: SessionStore, Sendable {
     private let word = Atomic<UInt64>(0)
+    private let pins = Atomic<UInt16>(0)
 
     var current: SessionWord { SessionWord(raw: word.load(ordering: .acquiring)) }
+
+    var pinnedSlots: UInt16 { pins.load(ordering: .acquiring) }
+
+    /// Set by the main thread whenever the pins change.
+    func setPinnedSlots(_ slots: UInt16) { pins.store(slots, ordering: .releasing) }
 
     /// Starts a new session (only the tap thread begins sessions).
     func begin(_ mode: SessionMode) -> SessionWord {

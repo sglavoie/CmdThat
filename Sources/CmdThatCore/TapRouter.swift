@@ -32,6 +32,8 @@ public enum TapEvent: Equatable, Sendable {
     case openOverview(session: SessionWord)
     case key(SessionKey, session: SessionWord)
     case altReleased(session: SessionWord)
+    /// alt+digit while idle, for a slot that holds a pin: go to the pinned window. No session opens.
+    case jumpToPin(Int)
 }
 
 /// Session state the router reads and changes; shared with the main thread in the app.
@@ -41,11 +43,14 @@ public protocol SessionStore: AnyObject {
     func begin(_ mode: SessionMode) -> SessionWord
     /// Ends `session` if it is still current; returns whether it did.
     @discardableResult func end(_ session: SessionWord) -> Bool
+    /// The pin slots (1–9) that hold a window, as bits (bit n for slot n). alt+digit is taken
+    /// only for these, so the others still type ¡ ™ £ and so on.
+    var pinnedSlots: UInt16 { get }
 }
 
 /// The event tap's decisions, kept free of CoreGraphics so they can be tested.
 ///
-/// While idle it takes only alt+tab and alt+`. While a session is open it takes every key
+/// While idle it takes only alt+tab, alt+` and alt+digit for a pinned slot. While a session is open it takes every key
 /// (so nothing leaks to the frontmost app) and ends the session when alt is released. Modifier
 /// changes always pass through, so the system never believes alt is stuck. Any key whose
 /// key-down was taken also has its key-up taken, even after the session has ended.
@@ -81,6 +86,11 @@ public struct TapRouter {
                     swallowedUps.insert(input.keyCode)
                     return Decision(swallow: true, event: .openOverview(session: store.begin(.overview)))
                 }
+                if !input.shift, let n = KeyCode.digit(input.keyCode), store.pinnedSlots & (1 << n) != 0 {
+                    swallowedUps.insert(input.keyCode)
+                    // Holding it down must not bounce between the pin and the way back.
+                    return Decision(swallow: true, event: input.isRepeat ? nil : .jumpToPin(n))
+                }
             }
             return Decision(swallow: !isDown && swallowedUps.remove(input.keyCode) != nil, event: nil)
         }
@@ -99,7 +109,7 @@ public struct TapRouter {
         swallowedUps.insert(input.keyCode)
         let key = KeyMapper.map(keyCode: input.keyCode, shift: input.shift, characters: input.characters)
         // Holding an arrow or tab repeats; holding an action letter must not toggle it back and forth.
-        if input.isRepeat, key.isLetter { return Decision(swallow: true, event: nil) }
+        if input.isRepeat, key.isToggle { return Decision(swallow: true, event: nil) }
         return Decision(swallow: true, event: .key(key, session: session))
     }
 }

@@ -15,6 +15,13 @@ public enum KeyCode {
     public static let w: UInt16 = 13
     public static let q: UInt16 = 12
     public static let t: UInt16 = 17
+    /// The digit row, 1 through 9, by position (index 0 is the 1 key).
+    public static let digits: [UInt16] = [18, 19, 20, 21, 23, 22, 26, 28, 25]
+
+    /// The digit (1–9) a key sits at on the digit row, whatever the layout types there.
+    public static func digit(_ keyCode: UInt16) -> Int? {
+        digits.firstIndex(of: keyCode).map { $0 + 1 }
+    }
 }
 
 /// A key press while a session (switcher or overview) is open.
@@ -26,11 +33,21 @@ public enum SessionKey: Equatable, Sendable {
     /// A lowercase ASCII letter, as the current layout types it; uppercase only for the
     /// shifted letters that mean something of their own (⇧T: next tile layout).
     case letter(Character)
+    /// A digit-row key, 1–9, by position: pins the selected window to that slot.
+    case digit(Int)
     case other
 
     public var isLetter: Bool {
         if case .letter = self { return true }
         return false
+    }
+
+    /// Keys that toggle something, so holding one down must not repeat it.
+    public var isToggle: Bool {
+        switch self {
+        case .letter, .digit: return true
+        default: return false
+        }
     }
 }
 
@@ -53,6 +70,8 @@ public enum KeyMapper {
         default: break
         }
         if isGrave(keyCode: keyCode, characters: characters) { return .grave(reverse: shift) }
+        // By position: AZERTY's digit row types &é"' unshifted, and the slot should not depend on it.
+        if let n = KeyCode.digit(keyCode) { return .digit(n) }
         if let c = characters?.lowercased().first, c.isASCII, c.isLetter { return vimMotion(c) ?? letter(c, shift: shift) }
         switch keyCode {
         case KeyCode.h: return .left

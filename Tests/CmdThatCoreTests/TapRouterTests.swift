@@ -3,6 +3,7 @@ import Testing
 
 private final class FakeStore: SessionStore {
     var current = SessionWord(generation: 0, mode: .idle)
+    var pinnedSlots: UInt16 = 0
 
     func begin(_ mode: SessionMode) -> SessionWord {
         current = current.next(mode)
