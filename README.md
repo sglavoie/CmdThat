@@ -53,10 +53,10 @@ Taking over ⌥\` means it no longer types a grave accent (à, è) on US layouts
 Requires macOS 15+ and Xcode (Swift 6).
 
 ```sh
-make test      # unit tests for the core logic
-make install   # build, sign, copy to ~/Applications, launch
-make run       # build, sign, launch from build/
-make dump      # print the window model the switcher sees
+just test      # unit tests for the core logic
+just install   # build, sign, copy to ~/Applications, launch
+just run       # build, sign, launch from build/
+just dump      # print the window model the switcher sees
 ```
 
 Debug flags (run them through `open` so they get the app's own permissions):
