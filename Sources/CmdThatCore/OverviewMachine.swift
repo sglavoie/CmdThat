@@ -8,13 +8,21 @@ public struct OverviewPlan: Equatable, Sendable {
     public var quitApp: Bool
     public var minimize: [Int]
     public var close: [Int]
-    /// The window to raise afterwards, if it is not itself marked.
+    /// Windows to tile, in tag order, and how.
+    public var tile: [Int]
+    public var layout: TileLayout?
+    /// The window to raise afterwards, if it is not itself marked; with tiles, a tiled one.
     public var raise: Int?
 
-    public init(quitApp: Bool = false, minimize: [Int] = [], close: [Int] = [], raise: Int? = nil) {
+    public init(
+        quitApp: Bool = false, minimize: [Int] = [], close: [Int] = [], tile: [Int] = [],
+        layout: TileLayout? = nil, raise: Int? = nil
+    ) {
         self.quitApp = quitApp
         self.minimize = minimize
         self.close = close
+        self.tile = tile
+        self.layout = layout
         self.raise = raise
     }
 }
@@ -26,6 +34,8 @@ public struct OverviewMachine: Equatable, Sendable {
     public private(set) var selected: Int
     public private(set) var marks: [Int: WindowMark] = [:]
     public private(set) var quitApp = false
+    /// Windows tagged with T, by index.
+    public private(set) var tiles = TileMarks<Int>()
 
     public var count: Int { isMinimized.count }
 
@@ -50,6 +60,10 @@ public struct OverviewMachine: Equatable, Sendable {
             if count > 0 { toggle(.close) }
         case .letter("q"):
             quitApp.toggle()
+        case .letter("t"):
+            if count > 0, tiles.toggle(selected), tiles.contains(selected) { marks[selected] = nil }
+        case .letter("T"):
+            tiles.cycleLayout()
         case .letter, .other:
             break
         }
@@ -60,16 +74,23 @@ public struct OverviewMachine: Equatable, Sendable {
         if quitApp { return OverviewPlan(quitApp: true) }
         let minimize = marks.filter { $0.value == .minimize }.map(\.key).sorted()
         let close = marks.filter { $0.value == .close }.map(\.key).sorted()
+        if !tiles.isEmpty {
+            return OverviewPlan(
+                minimize: minimize, close: close, tile: tiles.order,
+                layout: tiles.layout(forCount: tiles.order.count), raise: tiles.focusTarget(selected: selected)
+            )
+        }
         let raise = (count > 0 && marks[selected] == nil) ? selected : nil
         return OverviewPlan(minimize: minimize, close: close, raise: raise)
     }
 
-    /// Same key again unmarks; a different key replaces the mark.
+    /// Same key again unmarks; a different key replaces the mark, and untags the window for tiling.
     private mutating func toggle(_ mark: WindowMark) {
         if marks[selected] == mark {
             marks[selected] = nil
         } else {
             marks[selected] = mark
+            tiles.remove(selected)
         }
     }
 }

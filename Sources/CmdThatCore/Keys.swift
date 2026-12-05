@@ -14,6 +14,7 @@ public enum KeyCode {
     public static let m: UInt16 = 46
     public static let w: UInt16 = 13
     public static let q: UInt16 = 12
+    public static let t: UInt16 = 17
 }
 
 /// A key press while a session (switcher or overview) is open.
@@ -22,7 +23,8 @@ public enum SessionKey: Equatable, Sendable {
     case grave(reverse: Bool)
     case left, right, up, down
     case escape
-    /// A lowercase ASCII letter, as the current layout types it.
+    /// A lowercase ASCII letter, as the current layout types it; uppercase only for the
+    /// shifted letters that mean something of their own (⇧T: next tile layout).
     case letter(Character)
     case other
 
@@ -51,7 +53,7 @@ public enum KeyMapper {
         default: break
         }
         if isGrave(keyCode: keyCode, characters: characters) { return .grave(reverse: shift) }
-        if let c = characters?.lowercased().first, c.isASCII, c.isLetter { return vimMotion(c) ?? .letter(c) }
+        if let c = characters?.lowercased().first, c.isASCII, c.isLetter { return vimMotion(c) ?? letter(c, shift: shift) }
         switch keyCode {
         case KeyCode.h: return .left
         case KeyCode.j: return .down
@@ -60,8 +62,16 @@ public enum KeyMapper {
         case KeyCode.m: return .letter("m")
         case KeyCode.w: return .letter("w")
         case KeyCode.q: return .letter("q")
+        case KeyCode.t: return letter("t", shift: shift)
         default: return .other
         }
+    }
+
+    /// Letters whose shifted form is a command of its own.
+    private static let shiftedCommands: Set<Character> = ["t"]
+
+    private static func letter(_ c: Character, shift: Bool) -> SessionKey {
+        shift && shiftedCommands.contains(c) ? .letter(Character(c.uppercased())) : .letter(c)
     }
 
     /// Vim motions: h/j/k/l move like ←/↓/↑/→.

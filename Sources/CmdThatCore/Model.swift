@@ -78,6 +78,11 @@ public enum ScreenGeometry {
         CGRect(x: rect.minX, y: primaryHeight - rect.maxY, width: rect.width, height: rect.height)
     }
 
+    /// Converts an AppKit (bottom-left origin) rect to CG/Accessibility (top-left origin, primary display) coordinates.
+    public static func cgRect(fromAppKit rect: CGRect, primaryHeight: CGFloat) -> CGRect {
+        CGRect(x: rect.minX, y: primaryHeight - rect.maxY, width: rect.width, height: rect.height)
+    }
+
     /// Index of the screen frame with the largest overlap with `rect`, or nil if none overlap.
     public static func bestScreen(for rect: CGRect, screens: [CGRect]) -> Int? {
         var best: (index: Int, area: CGFloat)?

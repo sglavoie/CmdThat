@@ -66,6 +66,82 @@ private struct VisualEffect: NSViewRepresentable {
     func updateNSView(_: NSVisualEffectView, context: Context) {}
 }
 
+// MARK: Tile preview
+
+/// A miniature of the screen showing where the windows tagged with T will go.
+struct TilePreview {
+    struct Cell: Identifiable {
+        /// The window's place in the layout, counted from 1.
+        let id: Int
+        /// The cell's frame inside the miniature, top-left origin.
+        let frame: CGRect
+        let icon: NSImage?
+    }
+
+    var name: String
+    var cells: [Cell]
+    var size: CGSize
+    var canCycle: Bool
+
+    static let height: CGFloat = 96
+}
+
+struct TilePreviewView: View {
+    var preview: TilePreview
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(.black.opacity(0.35))
+                    .strokeBorder(.white.opacity(0.25), lineWidth: 1)
+                ForEach(preview.cells) { cell in
+                    let side = min(cell.frame.width, cell.frame.height)
+                    ZStack(alignment: .topLeading) {
+                        RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.teal.opacity(0.55))
+                        if let icon = cell.icon {
+                            Image(nsImage: icon).resizable()
+                                .frame(width: side * 0.55, height: side * 0.55)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                        Text("\(cell.id)")
+                            .font(.system(size: 10, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .padding(3)
+                    }
+                    .frame(width: cell.frame.width, height: cell.frame.height)
+                    .offset(x: cell.frame.minX, y: cell.frame.minY)
+                }
+            }
+            .frame(width: preview.size.width, height: preview.size.height)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(preview.name).font(.system(size: 13, weight: .semibold))
+                Text(preview.cells.count == 1 ? "1 window" : "\(preview.cells.count) windows")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                if preview.canCycle {
+                    Text("⇧T next layout").font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.black.opacity(0.25)))
+    }
+}
+
+/// The "Tile n" badge on a window tagged with T.
+struct TileBadge: View {
+    var number: Int
+    var scale: CGFloat = 1
+
+    var body: some View {
+        Label("Tile", systemImage: "\(number).circle.fill")
+            .font(.system(size: 11 * scale, weight: .semibold))
+            .padding(.horizontal, 7 * scale).padding(.vertical, 2 * scale)
+            .background(Capsule().fill(Color.teal.opacity(0.9)))
+            .foregroundStyle(.white)
+    }
+}
+
 // MARK: Switcher (alt+tab)
 
 struct SwitcherViewState {
@@ -89,6 +165,11 @@ struct SwitcherViewState {
     var quitApps: Set<pid_t> = []
     /// Windows marked to minimize or close on release (M, W), by window ID.
     var marks: [CGWindowID: WindowMark] = [:]
+    /// Windows tagged to tile (T), by window ID: their place in the layout, from 1.
+    var tiles: [CGWindowID: Int] = [:]
+    /// The lowest tile number among each app's tagged windows, for the app row.
+    var appTiles: [pid_t: Int] = [:]
+    var tilePreview: TilePreview?
     var tileWidth: CGFloat = 100
     /// The selected app's windows (a visible slice of them); nil when it has none.
     var windows: [Window]?
@@ -119,7 +200,10 @@ struct SwitcherView: View {
             if let windows = state.windows {
                 windowList(windows).fixedSize()
             }
-            Text("M minimize   W close   Q quit app   esc cancel   release ⌥ to apply")
+            if let preview = state.tilePreview {
+                TilePreviewView(preview: preview).fixedSize()
+            }
+            Text("M minimize   W close   T tile   Q quit app   esc cancel   release ⌥ to apply")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
         }
@@ -144,6 +228,13 @@ struct SwitcherView: View {
                         Image(systemName: "power.circle.fill")
                             .font(.system(size: max(14, icon * 0.32), weight: .semibold))
                             .foregroundStyle(.white, .red)
+                    }
+                }
+                .overlay(alignment: .bottomLeading) {
+                    if let n = state.appTiles[app.id], !quitting {
+                        Image(systemName: "\(n).circle.fill")
+                            .font(.system(size: max(14, icon * 0.28), weight: .semibold))
+                            .foregroundStyle(.white, .teal)
                     }
                 }
                 .overlay(alignment: .topTrailing) {
@@ -187,6 +278,8 @@ struct SwitcherView: View {
                     Spacer(minLength: 12 * s)
                     if let mark {
                         markBadge(mark)
+                    } else if let n = state.tiles[w.id] {
+                        TileBadge(number: n, scale: s)
                     } else if w.isMinimized {
                         Text("minimized").font(.system(size: 11 * s)).foregroundStyle(selected ? .white.opacity(0.8) : .secondary)
                     }
@@ -228,6 +321,8 @@ struct OverviewViewState {
         let isMinimized: Bool
         let thumbnail: NSImage?
         let mark: WindowMark?
+        /// Its place in the tile layout (T), from 1.
+        let tile: Int?
     }
 
     var appName = ""
@@ -237,6 +332,7 @@ struct OverviewViewState {
     var columns: Int = 1
     var cardWidth: CGFloat = 280
     var quitApp = false
+    var tilePreview: TilePreview?
 }
 
 struct OverviewView: View {
@@ -251,6 +347,9 @@ struct OverviewView: View {
                     .frame(width: 320, height: 80)
             } else {
                 grid
+            }
+            if let preview = state.tilePreview, !state.quitApp {
+                TilePreviewView(preview: preview)
             }
             footer
         }
@@ -313,6 +412,9 @@ struct OverviewView: View {
             .overlay {
                 if let mark = card.mark { badge(mark) }
             }
+            .overlay(alignment: .topLeading) {
+                if let n = card.tile { TileBadge(number: n, scale: 1.15).padding(8) }
+            }
             Text(card.title.isEmpty ? "Untitled window" : card.title)
                 .font(.system(size: 12, weight: selected ? .semibold : .regular))
                 .lineLimit(1)
@@ -341,7 +443,7 @@ struct OverviewView: View {
     }
 
     private var footer: some View {
-        Text("←→↑↓ / hjkl select   M minimize   W close   Q quit app   esc cancel   release ⌥ to apply")
+        Text("←→↑↓ / hjkl select   M minimize   W close   T tile   Q quit app   esc cancel   release ⌥ to apply")
             .font(.system(size: 11))
             .foregroundStyle(.secondary)
     }

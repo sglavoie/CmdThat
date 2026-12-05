@@ -1,19 +1,27 @@
 import AppKit
+import CmdThatCore
 import ScreenCaptureKit
 
 /// `open -n -W --stdout F build/CmdThat.app --args --preview DIR`: shows the switcher, then the
 /// overview, as alt+tab and alt+` would, prints each panel's frame (AppKit's and the window
-/// server's) against its screen, and saves a screenshot of each to DIR. A third shot, "switcher-marks",
-/// presses ↓ W ↓ M Q in the switcher to show its marks. Never acts on a window: nothing is committed.
+/// server's) against its screen, and saves a screenshot of each to DIR. "switcher-marks" presses
+/// ↓ W ↓ M Q in the switcher to show its marks; "switcher-tiles" tags three apps' front windows with
+/// T and opens the list; "overview-tiles" tags the first window and picks the next layout (⇧T). Never
+/// acts on a window: nothing is committed.
 /// Run as the bundle so the app's own Screen Recording grant applies.
 extension SessionController {
     func preview(into dir: URL) async {
-        for kind in ["switcher", "overview", "switcher-marks"] {
-            guard let panel = previewOpen(kind == "switcher-marks" ? "switcher" : kind) else {
+        let keys: [String: [SessionKey]] = [
+            "switcher-marks": [.down, .letter("w"), .down, .letter("m"), .letter("q")],
+            "switcher-tiles": [.letter("t"), .tab(reverse: false), .letter("t"), .tab(reverse: false), .letter("t"), .down],
+            "overview-tiles": [.letter("t"), .letter("T")],
+        ]
+        for kind in ["switcher", "overview", "switcher-marks", "switcher-tiles", "overview-tiles"] {
+            guard let panel = previewOpen(kind.hasPrefix("switcher") ? "switcher" : "overview") else {
                 print("\(kind): no session (nothing to show)")
                 continue
             }
-            if kind == "switcher-marks" { previewKeys([.down, .letter("w"), .down, .letter("m"), .letter("q")]) }
+            if let keys = keys[kind] { previewKeys(keys) }
             try? await Task.sleep(for: .milliseconds(900))
             let screen = panel.screen
             print("\(kind): visible=\(panel.isVisible) level=\(panel.level.rawValue) frame=\(NSStringFromRect(panel.frame)) screen=\(screen.map { NSStringFromRect($0.frame) } ?? "-") fillsScreen=\(screen.map { panel.frame == $0.frame } ?? false)")

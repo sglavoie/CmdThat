@@ -20,6 +20,22 @@ final class SessionController {
             guard case .window(let i, let w) = machine.selection else { return nil }
             return apps[i].windows[w]
         }
+
+        /// The window T tags on the app row: the selected app's front window.
+        var appFrontWindow: WindowSnapshot? {
+            let windows = apps[machine.appIndex].windows
+            return windows.first { !$0.isMinimized } ?? windows.first
+        }
+
+        /// The windows tagged to tile, in tag order, with their apps: those still open, of apps not quitting.
+        var tiledWindows: [(window: WindowSnapshot, app: AppSnapshot)] {
+            guard !marks.tiles.isEmpty else { return [] }
+            var byID: [CGWindowID: (WindowSnapshot, AppSnapshot)] = [:]
+            for app in apps where !marks.quitApps.contains(app.pid) {
+                for w in app.windows { byID[w.id] = (w, app) }
+            }
+            return marks.tiles.order.compactMap { byID[$0] }
+        }
     }
 
     private struct OverviewSession {
@@ -28,6 +44,8 @@ final class SessionController {
         var app: AppSnapshot
         var screen: NSScreen
         var cardWidth: CGFloat
+        /// Whether the cards were sized to leave room for the tile preview.
+        var roomForTiles = false
     }
 
     private enum Session {
@@ -43,6 +61,11 @@ final class SessionController {
     private let overviewPanel = HUDPanel(rootView: OverviewView(state: OverviewViewState()))
     private var session: Session = .idle
     private var showWork: DispatchWorkItem?
+    /// When set, releasing alt acts on this app's windows only: the self-test's synthetic keys
+    /// must never minimize, close, quit, tile or focus anything of the user's.
+    var onlyActOn: pid_t?
+
+    private func mayAct(on pid: pid_t) -> Bool { onlyActOn.map { $0 == pid } ?? true }
 
     init(store: WindowStore, thumbnails: ThumbnailService, tapState: TapState) {
         self.store = store
@@ -122,11 +145,19 @@ final class SessionController {
         state.selectedApp = app.pid
         state.quitApps = s.marks.quitApps
         state.marks = s.marks.windows
+        let tiled = s.tiledWindows
+        for (n, t) in tiled.enumerated() {
+            state.tiles[t.window.id] = n + 1
+            if state.appTiles[t.app.pid] == nil { state.appTiles[t.app.pid] = n + 1 }
+        }
+        if let layout = s.marks.tiles.layout(forCount: tiled.count) {
+            state.tilePreview = tilePreview(layout, icons: tiled.map(\.app.icon), screen: s.screen)
+        }
         // The selected app's windows are always listed; one is highlighted once the list is entered.
         if !app.windows.isEmpty {
             var selectedWindow: Int?
             if case .window(_, let w) = s.machine.selection { selectedWindow = w }
-            let layout = switcherListLayout(rowCount: app.windows.count, tileWidth: tile, screen: s.screen)
+            let layout = switcherListLayout(rowCount: app.windows.count, tileWidth: tile, screen: s.screen, roomForTiles: state.tilePreview != nil)
             state.listFontSize = layout.fontSize
             state.listWidth = layout.width
             let range = GridNavigation.visibleRange(count: app.windows.count, selected: selectedWindow ?? 0, maxVisible: layout.maxVisibleRows)
@@ -151,9 +182,10 @@ final class SessionController {
     }
 
     /// The list's font, width and row count for the room between the tile row and the screen's bottom.
-    private func switcherListLayout(rowCount: Int, tileWidth: CGFloat, screen: NSScreen) -> SwitcherListLayout {
+    private func switcherListLayout(rowCount: Int, tileWidth: CGFloat, screen: NSScreen, roomForTiles: Bool) -> SwitcherListLayout {
         let listTop = switcherRowTop(tileWidth: tileWidth, screen: screen) + switcherTileHeight(tileWidth) + SwitcherView.rowToListSpacing
-        let bottomMargin: CGFloat = 32 + SwitcherView.rowToListSpacing + (11 * Self.lineHeight).rounded(.up) // + the key hint
+        var bottomMargin: CGFloat = 32 + SwitcherView.rowToListSpacing + (11 * Self.lineHeight).rounded(.up) // + the key hint
+        if roomForTiles { bottomMargin += Self.tilePreviewHeight + SwitcherView.rowToListSpacing }
         return SwitcherListLayout(
             rowCount: rowCount,
             availableHeight: screen.frame.height - listTop - bottomMargin,
@@ -180,16 +212,9 @@ final class SessionController {
         let app = store.appSnapshot(front, onscreen: onscreen)
         let screen = targetScreen(onscreen)
 
-        // The panel fills the screen; the cards may use most of it.
-        let frame = screen.frame
         let count = app.windows.count
-        let spacing: CGFloat = 10, chrome: CGFloat = 12 // card padding on both sides
-        let maxColumns = max(1, Int((frame.width * 0.9) / 220))
-        let columns = GridNavigation.columns(forCount: count, maxColumns: maxColumns)
-        let rows = max(1, (count + columns - 1) / columns)
-        let byWidth = (frame.width * 0.9 - 32) / CGFloat(columns) - spacing - chrome
-        let byHeight = ((frame.height * 0.85 - 90) / CGFloat(rows) - spacing - 30 - chrome) / 0.625
-        let cardWidth = max(120, min(560, byWidth, byHeight)).rounded(.down)
+        let columns = GridNavigation.columns(forCount: count, maxColumns: max(1, Int((screen.frame.width * 0.9) / 220)))
+        let cardWidth = overviewCardWidth(count: count, columns: columns, screen: screen, roomForTiles: false)
 
         log.notice("overview open: \(count) windows, \(columns) columns")
         log.notice("overview screen: \(screen.localizedName, privacy: .public) \(NSStringFromRect(screen.frame), privacy: .public)")
@@ -208,6 +233,19 @@ final class SessionController {
         }
     }
 
+    /// The overview's card width: as large as lets every card fit on the screen, with room for
+    /// the tile preview below the grid when asked.
+    private func overviewCardWidth(count: Int, columns: Int, screen: NSScreen, roomForTiles: Bool) -> CGFloat {
+        // The panel fills the screen; the cards may use most of it.
+        let frame = screen.frame
+        let spacing: CGFloat = 10, chrome: CGFloat = 12 // card padding on both sides
+        let rows = max(1, (count + columns - 1) / columns)
+        let reserved: CGFloat = roomForTiles ? Self.tilePreviewHeight + 12 : 0
+        let byWidth = (frame.width * 0.9 - 32) / CGFloat(columns) - spacing - chrome
+        let byHeight = ((frame.height * 0.85 - 90 - reserved) / CGFloat(rows) - spacing - 30 - chrome) / 0.625
+        return max(120, min(560, byWidth, byHeight)).rounded(.down)
+    }
+
     private func renderOverview(_ s: OverviewSession) {
         var state = OverviewViewState()
         state.appName = s.app.name
@@ -216,8 +254,15 @@ final class SessionController {
         state.selected = s.machine.selected
         state.cardWidth = s.cardWidth
         state.quitApp = s.machine.quitApp
+        let tiles = s.machine.tiles
         state.cards = s.app.windows.enumerated().map { i, w in
-            .init(id: w.id, title: w.title, isMinimized: w.isMinimized, thumbnail: thumbnails.cached(w.id), mark: s.machine.marks[i])
+            .init(
+                id: w.id, title: w.title, isMinimized: w.isMinimized, thumbnail: thumbnails.cached(w.id),
+                mark: s.machine.marks[i], tile: tiles.number(of: i)
+            )
+        }
+        if let layout = tiles.layout(forCount: tiles.order.count) {
+            state.tilePreview = tilePreview(layout, icons: tiles.order.map { _ in s.app.icon }, screen: s.screen)
         }
         overviewPanel.present(OverviewView(state: state), on: s.screen)
     }
@@ -233,7 +278,9 @@ final class SessionController {
             if key.isLetter {
                 let app = s.apps[s.machine.appIndex]
                 let target = s.selectedWindow.map { SwitcherMarks.Target(id: $0.id, isMinimized: $0.isMinimized) }
-                if s.marks.handle(key, pid: app.pid, window: target) { response = .changed }
+                // T on the app row tags the app's front window.
+                let front = s.appFrontWindow.map { SwitcherMarks.Target(id: $0.id, isMinimized: $0.isMinimized) }
+                if s.marks.handle(key, pid: app.pid, window: target, appWindow: front) { response = .changed }
             }
             log.debug("switcher key \(String(describing: key), privacy: .public) -> \(String(describing: s.machine.selection), privacy: .public)")
             if response == .cancel { log.notice("switcher cancelled"); return end() }
@@ -246,6 +293,11 @@ final class SessionController {
         case .overview(var s):
             let response = s.machine.handle(key)
             if response == .cancel { log.notice("overview cancelled"); return end() }
+            if s.roomForTiles == s.machine.tiles.isEmpty {
+                // The tile preview came or went: resize the cards around it.
+                s.roomForTiles.toggle()
+                s.cardWidth = overviewCardWidth(count: s.app.windows.count, columns: s.machine.columns, screen: s.screen, roomForTiles: s.roomForTiles)
+            }
             session = .overview(s)
             if response == .changed { renderOverview(s) }
         }
@@ -261,14 +313,23 @@ final class SessionController {
             break
         case .switcher(let s):
             applyMarks(s)
+            let tiled = s.tiledWindows.filter { mayAct(on: $0.app.pid) }
+            if let layout = s.marks.tiles.layout(forCount: tiled.count) {
+                // A layout replaces the switch: the tiled windows come to the front instead.
+                // Ending on an app (not in its list) focuses its tagged front window.
+                let focus = s.marks.tiles.focusTarget(selected: (s.selectedWindow ?? s.appFrontWindow)?.id)
+                tile(tiled.map { ($0.window, $0.app.pid) }, layout: layout, on: s.screen, focus: focus)
+                return
+            }
             let app = s.apps[s.machine.appIndex]
-            guard s.marks.shouldSwitch(pid: app.pid, window: s.selectedWindow?.id) else { return }
+            guard mayAct(on: app.pid), s.marks.shouldSwitch(pid: app.pid, window: s.selectedWindow?.id) else { return }
             if let window = s.selectedWindow {
                 WindowActions.focus(window, pid: app.pid)
             } else {
                 WindowActions.activate(app)
             }
         case .overview(let s):
+            guard mayAct(on: s.app.pid) else { return }
             let plan = s.machine.plan()
             let windows = s.app.windows
             if plan.quitApp {
@@ -278,6 +339,10 @@ final class SessionController {
             }
             plan.minimize.forEach { WindowActions.minimize(windows[$0]) }
             plan.close.forEach { WindowActions.close(windows[$0]) }
+            if let layout = plan.layout, !plan.tile.isEmpty {
+                tile(plan.tile.map { (windows[$0], s.app.pid) }, layout: layout, on: s.screen, focus: plan.raise.map { windows[$0].id })
+                return
+            }
             if let r = plan.raise { WindowActions.focus(windows[r], pid: s.app.pid) }
         }
     }
@@ -285,8 +350,8 @@ final class SessionController {
     /// Quits, minimizes and closes what was marked in the switcher. Windows of a quitting app are left to the quit.
     private func applyMarks(_ s: SwitcherSession) {
         guard !s.marks.isEmpty else { return }
-        log.notice("switcher marks: \(s.marks.windows.count) windows, \(s.marks.quitApps.count) quits")
-        for app in s.apps {
+        log.notice("switcher marks: \(s.marks.windows.count) windows, \(s.marks.quitApps.count) quits, \(s.marks.tiles.order.count) tiles")
+        for app in s.apps where mayAct(on: app.pid) {
             if s.marks.quitApps.contains(app.pid) {
                 log.info("quitting \(app.name, privacy: .public)")
                 WindowActions.quit(pid: app.pid)
@@ -300,6 +365,46 @@ final class SessionController {
                 }
             }
         }
+    }
+
+    // MARK: Tiling
+
+    /// Points between tiled windows and around them: none, so they use every point of the screen.
+    static let tileGap: CGFloat = 0
+    private static let tilePreviewHeight: CGFloat = TilePreview.height + 20 // + its padding
+
+    /// Lays `windows` out on `screen` (its visible part: no menu bar or Dock), in order, then
+    /// raises them all, ending with `focus`.
+    private func tile(_ windows: [(WindowSnapshot, pid_t)], layout: TileLayout, on screen: NSScreen, focus: CGWindowID?) {
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? screen.frame.height
+        let area = ScreenGeometry.cgRect(fromAppKit: screen.visibleFrame, primaryHeight: primaryHeight)
+        let frames = layout.frames(count: windows.count, in: area, gap: Self.tileGap)
+        log.notice("tiling \(windows.count) windows as \(layout.rawValue, privacy: .public) on \(screen.localizedName, privacy: .public)")
+        for ((window, pid), frame) in zip(windows, frames) {
+            let placed = WindowActions.place(window, pid: pid, in: frame)
+            log.info("tile \(window.id) -> \(NSStringFromRect(frame), privacy: .public) placed=\(placed)")
+        }
+        // Each focus raises one window above the rest; the focused one goes last, on top.
+        for (window, pid) in windows.reversed() where window.id != focus {
+            WindowActions.focus(window, pid: pid)
+        }
+        if let (window, pid) = windows.first(where: { $0.0.id == focus }) {
+            WindowActions.focus(window, pid: pid)
+        }
+    }
+
+    /// The miniature of `screen` showing `layout` with one cell per icon.
+    private func tilePreview(_ layout: TileLayout, icons: [NSImage], screen: NSScreen) -> TilePreview {
+        let area = screen.visibleFrame
+        let h = TilePreview.height
+        let w = (h * area.width / max(1, area.height)).rounded()
+        let frames = layout.frames(count: icons.count, in: CGRect(x: 0, y: 0, width: w, height: h), gap: 2) // a hairline, only so the cells read apart
+        return TilePreview(
+            name: layout.name,
+            cells: zip(frames, icons).enumerated().map { .init(id: $0.offset + 1, frame: $0.element.0, icon: $0.element.1) },
+            size: CGSize(width: w, height: h),
+            canCycle: TileLayout.options(for: icons.count).count > 1
+        )
     }
 
     /// Closes any open session and hands the keyboard back.

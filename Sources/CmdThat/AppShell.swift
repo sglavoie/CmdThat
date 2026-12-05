@@ -207,9 +207,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if let i = CommandLine.arguments.firstIndex(of: "--selftest-switcher") {
             let report = URL(fileURLWithPath: CommandLine.arguments.dropFirst(i + 1).first ?? NSTemporaryDirectory() + "cmdthat-selftest.txt")
+            controller.onlyActOn = -1 // nothing, until the dummy is running
             startTapIfPossible()
             Task { @MainActor in
-                await SelfTest.run(store: store, report: report, tapRunning: tap.isRunning)
+                await SelfTest.run(store: store, controller: controller, report: report, tapRunning: tap.isRunning)
                 exit(0)
             }
             return

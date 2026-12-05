@@ -88,6 +88,34 @@ enum WindowActions {
         }
     }
 
+    /// Moves and resizes a window to `frame`, in Accessibility's coordinates (top-left origin on
+    /// the primary display), un-minimizing it and unhiding its app first. Full-screen windows are
+    /// left alone. Returns whether the window took the frame.
+    @discardableResult
+    static func place(_ window: WindowSnapshot, pid: pid_t, in frame: CGRect) -> Bool {
+        let running = NSRunningApplication(processIdentifier: pid)
+        if running?.isHidden == true { running?.unhide() }
+        let element = window.element
+        if element.attribute("AXFullScreen") as Bool? == true { return false }
+        if element.attribute(kAXMinimizedAttribute) as Bool? == true {
+            element.set(kAXMinimizedAttribute, kCFBooleanFalse)
+        }
+        // With enhanced UI on (VoiceOver, some window managers) apps animate each AX change and
+        // drop the later ones; turn it off for the move, as Rectangle does.
+        let app = AXUIElementCreateApplication(pid)
+        let enhanced = app.attribute("AXEnhancedUserInterface") as Bool? == true
+        if enhanced { app.set("AXEnhancedUserInterface", kCFBooleanFalse) }
+        defer { if enhanced { app.set("AXEnhancedUserInterface", kCFBooleanTrue) } }
+
+        var origin = frame.origin, size = frame.size
+        guard let position = AXValueCreate(.cgPoint, &origin), let extent = AXValueCreate(.cgSize, &size) else { return false }
+        // Position, size, position: a window moving to a smaller display is clamped by the one it
+        // left until it is resized, and a resize may nudge it back.
+        element.set(kAXPositionAttribute, position)
+        element.set(kAXSizeAttribute, extent)
+        return element.set(kAXPositionAttribute, position)
+    }
+
     static func quit(pid: pid_t) {
         NSRunningApplication(processIdentifier: pid)?.terminate()
     }

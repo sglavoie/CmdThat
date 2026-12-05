@@ -6,6 +6,8 @@ A keyboard-first app and window switcher for macOS, living in the menu bar.
   the apps, ready to drill into, minimize, close, or quit.
 - **⌥\` (alt+backtick):** a thumbnail overview of the current app's windows, where you can
   minimize, close, or quit without touching the mouse.
+- **Tile marks:** in either panel, tag windows with T and release ⌥: they share the screen, in
+  the order you tagged them.
 
 cmd+tab and cmd+\` are left alone.
 
@@ -24,8 +26,10 @@ cmd+tab and cmd+\` are left alone.
 | M in the list | Mark the selected window for minimize (again to unmark) |
 | W in the list | Mark the selected window for close (again to unmark) |
 | Q | Quit the selected app on release (again to undo); works for several apps |
+| T | Tag the selected window for tiling (again to untag); on the app row, tags the app's front window |
+| ⇧T | Next layout for the tagged windows |
 | esc | Cancel everything |
-| release ⌥ | Apply marks, then activate the app or raise the selected window (un-minimizing it), unless it is marked |
+| release ⌥ | Apply marks, then activate the app or raise the selected window (un-minimizing it), unless it is marked; with tiles, lay them out and raise them instead |
 
 Marks follow the window, not its place in the list, and stay when you move to another app.
 
@@ -39,10 +43,31 @@ A quick ⌥⇥ (under 150 ms) switches to the previous app without showing the p
 | M | Mark for minimize (again to unmark) |
 | W | Mark for close (again to unmark) |
 | Q | Quit the app on release (again to undo) |
+| T / ⇧T | Tag the selected window for tiling (again to untag) / next layout |
 | esc | Cancel everything |
-| release ⌥ | Apply marks, then raise the selected window if it isn't marked |
+| release ⌥ | Apply marks, then raise the selected window if it isn't marked; with tiles, lay them out and raise them instead |
 
 H, J, K and L move like the arrow keys in both panels, Vim-style.
+
+### Tile marks
+
+Tag up to six windows with T, from as many apps as you like: tags stay as you move between apps,
+and each shows its number (① ② ③). A miniature of the screen below the list shows where each
+window will go, with its app's icon. On release, the tagged windows fill the visible part of the
+screen the panel is on (no menu bar or Dock), edge to edge with no gaps, and come to the front: the
+selected window (or, on the app row, the app's front window) keeps focus if it is tagged, else
+window ①.
+
+| Windows | Layouts (⇧T cycles; the first is the default) |
+|---|---|
+| 1 | Maximize, Center (two thirds wide) |
+| 2 | Columns, Rows, Main + side (two thirds and one third) |
+| 3 | Main + stack (half, then the rest stacked), Columns, Rows |
+| 4–6 | Grid, Main + stack, Columns |
+
+Tagging a window replaces its M or W mark and the other way round; windows of an app marked to
+quit are left out. Minimized windows are restored into their place; full-screen ones are skipped.
+Quick recipe: ⌥⇥ to an app, T, ⇥ to another, T, release: the two apps sit side by side.
 
 Nothing happens until you release ⌥, so esc undoes a misfire.
 
@@ -64,7 +89,7 @@ Debug flags (run them through `open` so they get the app's own permissions):
 ```sh
 open -W --stdout /dev/stdout ~/Applications/CmdThat.app --args --dump              # window model
 open -W --stdout /dev/stdout ~/Applications/CmdThat.app --args --login-item status # on | off | status
-open -n -W --stdout /dev/stdout ~/Applications/CmdThat.app --args --preview DIR  # shows both panels, prints their frames, saves DIR/{switcher,overview}.png
+open -n -W --stdout /dev/stdout ~/Applications/CmdThat.app --args --preview DIR  # shows both panels, prints their frames, saves DIR/*.png (marks and tiles too)
 /usr/bin/log show --last 5m --predicate 'subsystem == "com.sglavoie.cmdthat"' --style compact
 ```
 
@@ -111,9 +136,11 @@ keyboard). While secure input is on, macOS hides keys from every event tap, so t
 
 These need a real session with permissions granted; unit tests cannot cover them.
 
-Item 7 can also run unattended: quit CmdThat, then
+Items 7 and 10 can also run unattended: quit CmdThat, then
 `open -n -W --stdout out.txt build/CmdThat.app --args --selftest-switcher report.txt` drives it with
-real key events against a throwaway two-window copy of the app and prints what happened.
+real key events against a throwaway two-window copy of the app (tile, then W/M, then Q) and prints
+what happened, including the tiled frames against the expected ones. Releasing ⌥ acts on that
+copy only, so a stray session cannot touch your own windows.
 
 1. ⌥⇥ quick tap flips between the last two apps without a panel flash.
 2. Hold ⌥, press ⇥ a few times: panel appears, selection moves, release activates the app.
@@ -124,3 +151,5 @@ real key events against a throwaway two-window copy of the app and prints what h
 7. ⌥⇥ into an app's list: W on one window, M on another, → to another app, release: both marks apply and the other app comes front. Q on an app tile, release: it quits.
 8. Option-typing still works elsewhere (⌥e then e gives é); typing never leaks while a panel is open.
 9. Two displays: panels appear on the display of the frontmost window.
+10. ⌥⇥ to an app, T, ⇥ to another app, T, release: the two sit side by side, the last selected one focused. Again with ⇧T: stacked instead.
+11. ⌥\` in an app with 3+ windows: T on three, ⇧T to cycle the preview, release: they tile as previewed. A minimized window tagged with T comes back in its slot.
