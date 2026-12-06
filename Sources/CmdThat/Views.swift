@@ -342,7 +342,7 @@ struct SwitcherView: View {
     }
 }
 
-// MARK: Overview (alt+`)
+// MARK: Overview (cmd+`)
 
 struct OverviewViewState {
     struct Card: Identifiable {
@@ -478,7 +478,7 @@ struct OverviewView: View {
     }
 
     private var footer: some View {
-        Text("←→↑↓ / hjkl select   M minimize   W close   T tile   1–9 pin   Q quit app   esc cancel   release ⌥ to apply")
+        Text("←→↑↓ / hjkl select   M minimize   W close   T tile   1–9 pin   Q quit app   esc cancel   release ⌘ to apply")
             .font(.system(size: 11))
             .foregroundStyle(.secondary)
     }

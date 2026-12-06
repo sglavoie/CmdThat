@@ -38,7 +38,7 @@ enum Animation {
         out += "\n</g>\n</svg>\n"
         return out
     }
-    /// The band under the screen: ⌥ lit while held, the keys just pressed, and what they did.
+    /// The band under the screen: the modifier lit while held, the keys just pressed, and what they did.
     private static func caption(_ f: Frame) -> String {
         let top = Screen.size.height
         var s = SVG.rect(CGRect(x: 0, y: top, width: Screen.size.width, height: captionHeight), fill: "#0d1117")
@@ -53,11 +53,12 @@ enum Animation {
             s += SVG.text(label, x: r.midX, centeredIn: r.minY, height: r.height, size: 15, weight: 600, fill: lit ? "#fff" : "#e6edf3", anchor: .middle)
             x += w + 8
         }
-        // ⌥ is always shown, lit while held, so ⌥⇥ reads as "hold ⌥, press ⇥".
-        cap("⌥", lit: f.altHeld || f.keys.contains { $0.hasPrefix("⌥") })
+        // The modifier is always shown, lit while held, so ⌥⇥ reads as "hold ⌥, press ⇥".
+        let m = f.modifier
+        cap(m, lit: f.held || f.keys.contains { $0.hasPrefix(m) })
         for key in f.keys {
-            let label = key.hasPrefix("⌥") && key.count > 1 ? String(key.dropFirst()) : key
-            if label == "release ⌥" { continue }
+            let label = key.hasPrefix(m) && key.count > 1 ? String(key.dropFirst()) : key
+            if label == "release \(m)" { continue }
             cap(label, lit: false)
         }
         x += 8

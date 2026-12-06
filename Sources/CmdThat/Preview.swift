@@ -3,7 +3,7 @@ import CmdThatCore
 import ScreenCaptureKit
 
 /// `open -n -W --stdout F build/CmdThat.app --args --preview DIR`: shows the switcher, then the
-/// overview, as alt+tab and alt+` would, prints each panel's frame (AppKit's and the window
+/// overview, as alt+tab and cmd+` would, prints each panel's frame (AppKit's and the window
 /// server's) against its screen, and saves a screenshot of each to DIR. "switcher-marks" presses
 /// ↓ W ↓ M Q in the switcher to show its marks; "switcher-tiles" tags three apps' front windows with
 /// T and opens the list; "overview-tiles" tags the first window and picks the next layout (⇧T);

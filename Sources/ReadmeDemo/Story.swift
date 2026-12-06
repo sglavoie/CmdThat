@@ -77,7 +77,7 @@ struct SwitcherState {
     }
 }
 
-/// An ⌥` session over the front app's windows.
+/// An ⌘` session over the front app's windows.
 struct OverviewState {
     let app: DemoApp
     let windows: [DemoWindow]
@@ -118,7 +118,9 @@ struct Frame {
     var desk: String
     var panel: String?
     var keys: [String]
-    var altHeld: Bool
+    /// The modifier the band shows: ⌥, or ⌘ around an overview.
+    var modifier: String
+    var held: Bool
     var caption: String
     var milliseconds: Int
 }
@@ -131,19 +133,19 @@ struct Story {
     /// The window each ⌥n jumped from, for jumping back with the same ⌥n.
     private var jumpedFrom: [Int: UInt32] = [:]
 
-    private mutating func add(_ panel: String?, _ keys: [String], alt: Bool, _ caption: String, _ ms: Int) {
-        frames.append(Frame(desk: Desktop.draw(world), panel: panel, keys: keys, altHeld: alt, caption: caption, milliseconds: ms))
+    private mutating func add(_ panel: String?, _ keys: [String], held: Bool, modifier: String = "⌥", _ caption: String, _ ms: Int) {
+        frames.append(Frame(desk: Desktop.draw(world), panel: panel, keys: keys, modifier: modifier, held: held, caption: caption, milliseconds: ms))
     }
 
-    mutating func desktop(keys: [String] = [], _ caption: String, ms: Int) {
-        add(nil, keys, alt: false, caption, ms)
+    mutating func desktop(keys: [String] = [], modifier: String = "⌥", _ caption: String, ms: Int) {
+        add(nil, keys, held: false, modifier: modifier, caption, ms)
     }
 
     mutating func switcher(_ steps: [(SessionKey?, String, String, Int)], release caption: String, ms: Int) {
         var s = SwitcherState(world: world, pins: pins)
         for (key, label, text, time) in steps {
             if let key { s.press(key) }
-            add(Panels.switcher(s), [label], alt: true, text, time)
+            add(Panels.switcher(s), [label], held: true, text, time)
         }
         s.commit(&world, pins: &pins)
         desktop(keys: ["release ⌥"], caption, ms: ms)
@@ -153,10 +155,10 @@ struct Story {
         var s = OverviewState(world: world, pins: pins)
         for (key, label, text, time) in steps {
             if let key { s.press(key) }
-            add(Panels.overview(s), [label], alt: true, text, time)
+            add(Panels.overview(s), [label], held: true, modifier: "⌘", text, time)
         }
         s.commit(&world, pins: &pins)
-        desktop(keys: ["release ⌥"], caption, ms: ms)
+        desktop(keys: ["release ⌘"], modifier: "⌘", caption, ms: ms)
     }
 
     /// ⌥n with no panel open: to the pinned window, or back where it came from (`PinService.jump`).
@@ -169,7 +171,7 @@ struct Story {
             jumpedFrom[slot] = world.frontWindow?.id
             world.focus(pin.windowID)
         }
-        add(nil, ["⌥\(slot)"], alt: false, caption, ms)
+        add(nil, ["⌥\(slot)"], held: false, caption, ms)
     }
 
     static func readme() -> Story {
@@ -189,9 +191,9 @@ struct Story {
             (.up, "↑", "↑ back up to the window to raise", 1200),
         ], release: "Release ⌥: one window closed, one minimized, the chosen one in front", ms: 2600)
         story.overview([
-            (nil, "⌥`", "Hold ⌥, press `: the current app's windows, as live thumbnails", 2600),
+            (nil, "⌘`", "Hold ⌘, press `: the current app's windows, as live thumbnails", 2600),
             (.right, "→", "→ (or L) picks another window", 1500),
-        ], release: "Release ⌥ to raise it", ms: 1800)
+        ], release: "Release ⌘ to raise it", ms: 1800)
         story.jump(1, "⌥1, from anywhere: straight to the window pinned to 1", ms: 2400)
         story.jump(1, "⌥1 again: back where you were", ms: 2000)
         story.switcher([

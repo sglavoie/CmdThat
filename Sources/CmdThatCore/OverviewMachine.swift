@@ -3,7 +3,7 @@ public enum WindowMark: Equatable, Sendable {
     case close
 }
 
-/// What to do when alt is released in the overview.
+/// What to do when cmd is released in the overview.
 public struct OverviewPlan: Equatable, Sendable {
     public var quitApp: Bool
     public var minimize: [Int]
@@ -27,7 +27,7 @@ public struct OverviewPlan: Equatable, Sendable {
     }
 }
 
-/// The alt+` overview of the current app's windows, with deferred actions.
+/// The cmd+` overview of the current app's windows, with deferred actions.
 public struct OverviewMachine: Equatable, Sendable {
     public let isMinimized: [Bool]
     public private(set) var columns: Int

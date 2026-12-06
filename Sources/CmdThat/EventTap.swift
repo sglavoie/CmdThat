@@ -101,11 +101,12 @@ final class EventTap {
         let flags = event.flags
         let keyCode = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
         let alt = flags.contains(.maskAlternate)
-        // Characters are only needed for alt+key presses; skip the NSEvent conversion otherwise.
-        let characters = (kind == .keyDown && alt) ? NSEvent(cgEvent: event)?.charactersIgnoringModifiers : nil
+        let command = flags.contains(.maskCommand)
+        // Characters are only needed for alt+key and cmd+key presses; skip the NSEvent conversion otherwise.
+        let characters = (kind == .keyDown && (alt || command)) ? NSEvent(cgEvent: event)?.charactersIgnoringModifiers : nil
         let input = TapInput(
             kind: kind, keyCode: keyCode, alt: alt, shift: flags.contains(.maskShift),
-            command: flags.contains(.maskCommand), control: flags.contains(.maskControl),
+            command: command, control: flags.contains(.maskControl),
             characters: characters, isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0
         )
         let decision = router.route(input, store: state)

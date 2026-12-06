@@ -2,18 +2,18 @@
 
 A keyboard-first app and window switcher for macOS, living in the menu bar.
 
-![CmdThat: ⌥⇥ lists apps in recent order with the selected app's windows below; W and M mark windows to close and minimize, 1 pins a window, and releasing ⌥ applies it all. ⌥\` shows the current app's windows as thumbnails, ⌥1 jumps to the pinned window and back, and T tags windows of three apps that then tile the screen.](docs/images/demo.webp)
+![CmdThat: ⌥⇥ lists apps in recent order with the selected app's windows below; W and M mark windows to close and minimize, 1 pins a window, and releasing ⌥ applies it all. ⌘\` shows the current app's windows as thumbnails, ⌥1 jumps to the pinned window and back, and T tags windows of three apps that then tile the screen.](docs/images/demo.webp)
 
 - **⌥⇥ (alt+tab):** apps in most-recently-used order; the selected app's windows are listed below
   the apps, ready to drill into, minimize, close, or quit.
-- **⌥\` (alt+backtick):** a thumbnail overview of the current app's windows, where you can
-  minimize, close, or quit without touching the mouse.
-- **Tile marks:** in either panel, tag windows with T and release ⌥: they share the screen, in
+- **⌘\` (cmd+backtick):** a thumbnail overview of the current app's windows, where you can
+  minimize, close, or quit without touching the mouse. It replaces macOS's own ⌘\` window cycling.
+- **Tile marks:** in either panel, tag windows with T and release ⌥ (⌘ in the overview): they share the screen, in
   the order you tagged them.
 - **Pins:** in either panel, press 1–9 to pin the selected window to that slot; from then on
   **⌥1 … ⌥9** jumps straight to it from anywhere, without opening a panel.
 
-cmd+tab and cmd+\` are left alone.
+cmd+tab and cmd+shift+\` are left alone, and so is alt+\`, which types a grave accent (à, è) on US layouts.
 
 ## Install
 
@@ -51,9 +51,9 @@ Marks follow the window, not its place in the list, and stay when you move to an
 
 A quick ⌥⇥ (under 150 ms) switches to the previous app without showing the panel.
 
-### ⌥\` overview
+### ⌘\` overview
 
-| Key (⌥ held) | Effect |
+| Key (⌘ held) | Effect |
 |---|---|
 | ← → ↑ ↓ (H L K J), \` / ⇧\` | Select a window |
 | M | Mark for minimize (again to unmark) |
@@ -62,7 +62,7 @@ A quick ⌥⇥ (under 150 ms) switches to the previous app without showing the p
 | T / ⇧T | Tag the selected window for tiling (again to untag) / next layout |
 | 1–9 | Pin the selected window to that slot (same digit again to unpin) |
 | esc | Cancel everything |
-| release ⌥ | Apply marks, then raise the selected window if it isn't marked; with tiles, lay them out and raise them instead |
+| release ⌘ | Apply marks, then raise the selected window if it isn't marked; with tiles, lay them out and raise them instead |
 
 H, J, K and L move like the arrow keys in both panels, Vim-style.
 
@@ -107,7 +107,8 @@ slot (📌 ⌥2) in the list and on the overview's cards, and app icons show the
 
 Nothing happens until you release ⌥, so esc undoes a misfire (pins included).
 
-Taking over ⌥\` means it no longer types a grave accent (à, è) on US layouts.
+Inside the overview, ⌘ is held while you press M, W or Q, but CmdThat takes those keys, so the app
+never sees ⌘M, ⌘W or ⌘Q.
 
 ## Build and install
 
@@ -207,11 +208,11 @@ copy only, so a stray session cannot touch your own windows.
 1. ⌥⇥ quick tap flips between the last two apps without a panel flash.
 2. Hold ⌥, press ⇥ a few times: panel appears, selection moves, release activates the app.
 3. ↓ on an app with several windows: list opens; pick the second one; release raises it.
-4. Minimize a window (⌥\` then M), confirm it shows dimmed at the end of the ⌥⇥ list, and that choosing it restores it.
-5. ⌥\` in an app with 3+ windows: thumbnails appear; W on one, M on another, release: one closes, one minimizes, the selected one comes front.
-6. ⌥\` then Q then esc: nothing quits. ⌥\` then Q, release: the app quits.
+4. Minimize a window (⌘\` then M), confirm it shows dimmed at the end of the ⌥⇥ list, and that choosing it restores it.
+5. ⌘\` in an app with 3+ windows: thumbnails appear; W on one, M on another, release: one closes, one minimizes, the selected one comes front.
+6. ⌘\` then Q then esc: nothing quits. ⌘\` then Q, release: the app quits.
 7. ⌥⇥ into an app's list: W on one window, M on another, → to another app, release: both marks apply and the other app comes front. Q on an app tile, release: it quits.
-8. Option-typing still works elsewhere (⌥e then e gives é); typing never leaks while a panel is open.
+8. Option-typing still works elsewhere (⌥e then e gives é, ⌥\` then a gives à); typing never leaks while a panel is open.
 9. Two displays: panels appear on the display of the frontmost window.
 10. ⌥⇥ to an app, T, ⇥ to another app, T, release: the two sit side by side, the last selected one focused. Again with ⇧T: stacked instead.
-11. ⌥\` in an app with 3+ windows: T on three, ⇧T to cycle the preview, release: they tile as previewed. A minimized window tagged with T comes back in its slot.
+11. ⌘\` in an app with 3+ windows: T on three, ⇧T to cycle the preview, release: they tile as previewed. A minimized window tagged with T comes back in its slot.

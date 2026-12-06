@@ -4,7 +4,7 @@ import os
 
 private let log = Logger(subsystem: "com.sglavoie.cmdthat", category: "session")
 
-/// Runs alt+tab and alt+` sessions: turns tap events into state-machine steps, panels and actions.
+/// Runs alt+tab and cmd+` sessions: turns tap events into state-machine steps, panels and actions.
 @MainActor
 final class SessionController {
     private struct SwitcherSession {
@@ -66,7 +66,7 @@ final class SessionController {
     private let overviewPanel = HUDPanel(rootView: OverviewView(state: OverviewViewState()))
     private var session: Session = .idle
     private var showWork: DispatchWorkItem?
-    /// When set, releasing alt acts on this app's windows only: the self-test's synthetic keys
+    /// When set, ending a session acts on this app's windows only: the self-test's synthetic keys
     /// must never minimize, close, quit, tile or focus anything of the user's.
     var onlyActOn: pid_t?
 
@@ -91,7 +91,7 @@ final class SessionController {
         case .key(let key, let token):
             guard token == currentToken else { return }
             handleKey(key)
-        case .altReleased(let token):
+        case .modifierReleased(let token):
             guard token == currentToken else { return }
             commit()
         case .jumpToPin(let slot):

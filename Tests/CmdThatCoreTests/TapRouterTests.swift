@@ -53,7 +53,7 @@ private func flags(alt: Bool) -> TapInput {
         // Shift changes pass through and do not end the session.
         #expect(r.route(TapInput(kind: .flagsChanged, keyCode: 56, alt: true, shift: true), store: s) == .init(swallow: false, event: nil))
         // Releasing alt ends it; the modifier event itself passes through.
-        #expect(r.route(flags(alt: false), store: s) == .init(swallow: false, event: .altReleased(session: session)))
+        #expect(r.route(flags(alt: false), store: s) == .init(swallow: false, event: .modifierReleased(session: session)))
         #expect(s.current.mode == .idle)
         // Key-ups of keys taken during the session are still taken afterwards.
         #expect(r.route(up(KeyCode.down, alt: false), store: s).swallow)
@@ -66,17 +66,51 @@ private func flags(alt: Bool) -> TapInput {
         #expect(r.route(down(KeyCode.tab, shift: true), store: s).event == .openSwitcher(reverse: true, session: SessionWord(generation: 1, mode: .switcher)))
     }
 
-    @Test func overviewOpensByGraveAndRepeatedLettersAreDropped() {
+    @Test func overviewOpensByCmdGraveAndRepeatedLettersAreDropped() {
         var r = TapRouter(); let s = FakeStore()
         let session = SessionWord(generation: 1, mode: .overview)
-        #expect(r.route(down(KeyCode.grave, chars: "`"), store: s).event == .openOverview(session: session))
-        #expect(r.route(down(KeyCode.w, chars: "w"), store: s).event == .key(.letter("w"), session: session))
-        #expect(r.route(down(KeyCode.w, chars: "w", isRepeat: true), store: s) == .init(swallow: true, event: nil))
+        #expect(r.route(down(KeyCode.grave, alt: false, command: true, chars: "`"), store: s).event == .openOverview(session: session))
+        #expect(r.route(down(KeyCode.w, alt: false, command: true, chars: "w"), store: s).event == .key(.letter("w"), session: session))
+        #expect(r.route(down(KeyCode.w, alt: false, command: true, chars: "w", isRepeat: true), store: s) == .init(swallow: true, event: nil))
     }
 
-    @Test func shiftAltGraveIsNotTaken() {
+    @Test func overviewEndsWhenCmdIsReleasedNotAlt() {
         var r = TapRouter(); let s = FakeStore()
-        #expect(r.route(down(KeyCode.grave, shift: true, chars: "~"), store: s) == .init(swallow: false, event: nil))
+        _ = r.route(down(KeyCode.grave, alt: false, command: true, chars: "`"), store: s)
+        let session = s.current
+        // Neither alt changes nor shift end it: only cmd does.
+        #expect(r.route(TapInput(kind: .flagsChanged, keyCode: 56, shift: true, command: true), store: s) == .init(swallow: false, event: nil))
+        #expect(r.route(down(KeyCode.right, alt: false, command: true), store: s).event == .key(.right, session: session))
+        #expect(r.route(TapInput(kind: .flagsChanged, keyCode: 55), store: s) == .init(swallow: false, event: .modifierReleased(session: session)))
+        #expect(s.current.mode == .idle)
+        #expect(r.route(up(KeyCode.right, alt: false), store: s).swallow)
+    }
+
+    @Test func missedCmdReleaseIsRecoveredOnTheNextKey() {
+        var r = TapRouter(); let s = FakeStore()
+        _ = r.route(down(KeyCode.grave, alt: false, command: true, chars: "`"), store: s)
+        let session = s.current
+        #expect(r.route(down(0, alt: false, chars: "a"), store: s) == .init(swallow: false, event: .modifierReleased(session: session)))
+        #expect(s.current.mode == .idle)
+    }
+
+    @Test func altGraveTypesTheGraveAccent() {
+        var r = TapRouter(); let s = FakeStore()
+        // alt+` is the dead key for à, è on US layouts: it goes to the app.
+        #expect(r.route(down(KeyCode.grave, chars: "`"), store: s) == .init(swallow: false, event: nil))
+        #expect(r.route(up(KeyCode.grave), store: s) == .init(swallow: false, event: nil))
+    }
+
+    @Test func otherCmdGraveVariantsAreNotTaken() {
+        var r = TapRouter(); let s = FakeStore()
+        for input in [
+            down(KeyCode.grave, alt: false, shift: true, command: true, chars: "~"), // system reverse cycling
+            down(KeyCode.grave, alt: true, command: true, chars: "`"),
+            TapInput(kind: .keyDown, keyCode: KeyCode.grave, command: true, control: true, characters: "`"),
+        ] {
+            #expect(r.route(input, store: s) == .init(swallow: false, event: nil))
+        }
+        #expect(s.current.mode == .idle)
     }
 
     @Test func missedAltReleaseIsRecoveredOnTheNextKey() {
@@ -84,7 +118,7 @@ private func flags(alt: Bool) -> TapInput {
         _ = r.route(down(KeyCode.tab), store: s)
         let session = s.current
         // A key arrives without alt: the session ends and this key goes to the app.
-        #expect(r.route(down(0, alt: false, chars: "a"), store: s) == .init(swallow: false, event: .altReleased(session: session)))
+        #expect(r.route(down(0, alt: false, chars: "a"), store: s) == .init(swallow: false, event: .modifierReleased(session: session)))
         #expect(s.current.mode == .idle)
     }
 
@@ -95,7 +129,7 @@ private func flags(alt: Bool) -> TapInput {
         // alt still held: a new alt+tab starts a fresh session with a new generation.
         #expect(r.route(down(KeyCode.tab), store: s).event == .openSwitcher(reverse: false, session: SessionWord(generation: 2, mode: .switcher)))
         // Releasing alt only ends the current session once.
-        #expect(r.route(flags(alt: false), store: s).event == .altReleased(session: SessionWord(generation: 2, mode: .switcher)))
+        #expect(r.route(flags(alt: false), store: s).event == .modifierReleased(session: SessionWord(generation: 2, mode: .switcher)))
         #expect(r.route(flags(alt: false), store: s).event == nil)
     }
 }

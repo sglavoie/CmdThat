@@ -35,7 +35,7 @@ struct PermissionsView: View {
             Text("CmdThat needs two permissions").font(.title2.weight(.semibold))
             row(
                 title: "Accessibility",
-                detail: "Required. Lets CmdThat see alt+tab and alt+`, list windows, and raise, minimize or close them.",
+                detail: "Required. Lets CmdThat see alt+tab and cmd+`, list windows, and raise, minimize or close them.",
                 granted: model.accessibility
             ) {
                 Permissions.requestAccessibility()
@@ -43,7 +43,7 @@ struct PermissionsView: View {
             }
             row(
                 title: "Screen Recording",
-                detail: "Optional. Used only for window thumbnails in the alt+` overview. Without it you see app icons.",
+                detail: "Optional. Used only for window thumbnails in the cmd+` overview. Without it you see app icons.",
                 granted: model.screenRecording
             ) {
                 Permissions.requestScreenRecording()
@@ -134,7 +134,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         } else if secureInputOn {
             status = "Hotkeys paused: secure input is on (a password field or an app is holding the keyboard)"
         } else {
-            status = "⌥⇥ switch apps · ⌥` app windows · ⌥1–9 pins"
+            status = "⌥⇥ switch apps · ⌘` app windows · ⌥1–9 pins"
         }
         let statusItem = NSMenuItem(title: status, action: nil, keyEquivalent: "")
         statusItem.isEnabled = false
@@ -158,7 +158,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private func addPins(to menu: NSMenu) {
         let board = pins.board
         guard !board.isEmpty else {
-            let hint = NSMenuItem(title: "No pins: press 1–9 in ⌥⇥ or ⌥` to pin a window", action: nil, keyEquivalent: "")
+            let hint = NSMenuItem(title: "No pins: press 1–9 in ⌥⇥ or ⌘` to pin a window", action: nil, keyEquivalent: "")
             hint.isEnabled = false
             menu.addItem(hint)
             return

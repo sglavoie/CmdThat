@@ -26,12 +26,24 @@ public struct TapInput: Equatable, Sendable {
     }
 }
 
+extension TapInput {
+    /// Whether the modifier that keeps a session in `mode` open is down: alt for the switcher, cmd for the overview.
+    public func holds(_ mode: SessionMode) -> Bool {
+        switch mode {
+        case .idle: return false
+        case .switcher: return alt
+        case .overview: return command
+        }
+    }
+}
+
 /// What the tap reports to the main thread. Each event carries its session so stale ones can be dropped.
 public enum TapEvent: Equatable, Sendable {
     case openSwitcher(reverse: Bool, session: SessionWord)
     case openOverview(session: SessionWord)
     case key(SessionKey, session: SessionWord)
-    case altReleased(session: SessionWord)
+    /// The session's modifier (alt or cmd) was released: apply the session.
+    case modifierReleased(session: SessionWord)
     /// alt+digit while idle, for a slot that holds a pin: go to the pinned window. No session opens.
     case jumpToPin(Int)
 }
@@ -50,8 +62,10 @@ public protocol SessionStore: AnyObject {
 
 /// The event tap's decisions, kept free of CoreGraphics so they can be tested.
 ///
-/// While idle it takes only alt+tab, alt+` and alt+digit for a pinned slot. While a session is open it takes every key
-/// (so nothing leaks to the frontmost app) and ends the session when alt is released. Modifier
+/// While idle it takes only alt+tab, cmd+` and alt+digit for a pinned slot. While a session is open it takes every key
+/// (so nothing leaks to the frontmost app) and ends the session when the modifier that opened it
+/// (alt for the switcher, cmd for the overview) is released. alt+` is left alone: on US layouts it
+/// is the dead key for a grave accent (à, è). Modifier
 /// changes always pass through, so the system never believes alt is stuck. Any key whose
 /// key-down was taken also has its key-up taken, even after the session has ended.
 public struct TapRouter {
@@ -68,8 +82,8 @@ public struct TapRouter {
         let session = store.current
 
         if input.kind == .flagsChanged {
-            if session.mode != .idle, !input.alt, store.end(session) {
-                return Decision(swallow: false, event: .altReleased(session: session))
+            if session.mode != .idle, !input.holds(session.mode), store.end(session) {
+                return Decision(swallow: false, event: .modifierReleased(session: session))
             }
             return Decision(swallow: false, event: nil)
         }
@@ -77,14 +91,16 @@ public struct TapRouter {
         let isDown = input.kind == .keyDown
 
         if session.mode == .idle {
+            if isDown, input.command, !input.alt, !input.control, !input.shift,
+               KeyMapper.isGrave(keyCode: input.keyCode, characters: input.characters) {
+                // cmd+shift+` stays the system's reverse window cycling.
+                swallowedUps.insert(input.keyCode)
+                return Decision(swallow: true, event: .openOverview(session: store.begin(.overview)))
+            }
             if isDown, input.alt, !input.command, !input.control {
                 if input.keyCode == KeyCode.tab {
                     swallowedUps.insert(input.keyCode)
                     return Decision(swallow: true, event: .openSwitcher(reverse: input.shift, session: store.begin(.switcher)))
-                }
-                if !input.shift, KeyMapper.isGrave(keyCode: input.keyCode, characters: input.characters) {
-                    swallowedUps.insert(input.keyCode)
-                    return Decision(swallow: true, event: .openOverview(session: store.begin(.overview)))
                 }
                 if !input.shift, let n = KeyCode.digit(input.keyCode), store.pinnedSlots & (1 << n) != 0 {
                     swallowedUps.insert(input.keyCode)
@@ -95,9 +111,9 @@ public struct TapRouter {
             return Decision(swallow: !isDown && swallowedUps.remove(input.keyCode) != nil, event: nil)
         }
 
-        // A session is open, so alt should be held. A key without it means the release was missed.
-        if !input.alt {
-            let event: TapEvent? = store.end(session) ? .altReleased(session: session) : nil
+        // A session is open, so its modifier should be held. A key without it means the release was missed.
+        if !input.holds(session.mode) {
+            let event: TapEvent? = store.end(session) ? .modifierReleased(session: session) : nil
             let swallow = !isDown && swallowedUps.remove(input.keyCode) != nil
             return Decision(swallow: swallow, event: event)
         }

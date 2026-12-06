@@ -1,7 +1,7 @@
 import CmdThatCore
 import CoreGraphics
 
-/// Draws the ⌥⇥ switcher and the ⌥` overview over a blurred desktop. The sizes and positions
+/// Draws the ⌥⇥ switcher and the ⌘` overview over a blurred desktop. The sizes and positions
 /// follow `SessionController.renderSwitcher`/`renderOverview` and `Views.swift`, so a change there
 /// should be mirrored here (and `just readme-media` run again).
 enum Panels {
@@ -229,7 +229,7 @@ enum Panels {
         return (s, total.height)
     }
 
-    // MARK: Overview (⌥`)
+    // MARK: Overview (⌘`)
 
     static func overview(_ s: OverviewState) -> String {
         let W = Screen.size.width, H = Screen.size.height
@@ -246,7 +246,7 @@ enum Panels {
         let cardSize = CGSize(width: cw + 12, height: 6 + ch + 6 + titleLine + 6)
         let gridWidth = CGFloat(columns) * cardSize.width + CGFloat(columns - 1) * 10
         let gridHeight = CGFloat(rows) * cardSize.height + CGFloat(rows - 1) * 10
-        let footer = "←→↑↓ / hjkl select   M minimize   W close   T tile   1–9 pin   Q quit app   esc cancel   release ⌥ to apply"
+        let footer = "←→↑↓ / hjkl select   M minimize   W close   T tile   1–9 pin   Q quit app   esc cancel   release ⌘ to apply"
         let footerWidth = TextMetrics.width(footer, size: 11)
         let showTiles = roomForTiles && !s.machine.quitApp
         let contentWidth = max(gridWidth, footerWidth)

@@ -209,7 +209,7 @@ final class WindowStore {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in self?.flush() }
     }
 
-    /// Re-reads one app's windows synchronously (used for the frontmost app on alt+`).
+    /// Re-reads one app's windows synchronously (used for the frontmost app on cmd+`).
     func refreshNow(_ pid: pid_t) {
         apply(pid, Self.readWindows(pid: pid))
     }
