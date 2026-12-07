@@ -45,4 +45,5 @@ so it expands as soon as an app is selected. An app with no windows is in the ro
 
 ## Deferred to v2
 
-Other Spaces and fullscreen apps, configurable bindings, mouse support.
+Other Spaces and fullscreen apps, configurable bindings. (Mouse support has since landed: hover
+selects, scrolling steps, clicks do nothing; see the README.)

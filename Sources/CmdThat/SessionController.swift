@@ -17,9 +17,9 @@ final class SessionController {
         /// The pins as edited in this session (digits); they replace the real ones on release.
         var pins: PinBoard
 
-        /// The highlighted window, once the list is entered.
+        /// The highlighted window, once the list is entered; nil while the pointer rests on the backdrop.
         var selectedWindow: WindowSnapshot? {
-            guard case .window(let i, let w) = machine.selection else { return nil }
+            guard machine.hasSelection, case .window(let i, let w) = machine.selection else { return nil }
             return apps[i].windows[w]
         }
 
@@ -78,6 +78,10 @@ final class SessionController {
         self.thumbnails = thumbnails
         self.tapState = tapState
         store.onChange = { [weak self] in self?.storeChanged() }
+        switcherPanel.onPointer = { [weak self] in self?.pointer($0) }
+        overviewPanel.onPointer = { [weak self] in self?.pointer($0) }
+        switcherPanel.onScroll = { [weak self] in self?.scroll($0) }
+        overviewPanel.onScroll = { [weak self] in self?.scroll($0) }
     }
 
     func handle(_ event: TapEvent) {
@@ -153,7 +157,8 @@ final class SessionController {
             .init(id: $0.pid, name: $0.name, icon: $0.icon, windowCount: $0.windows.count, isHidden: $0.isHidden)
         }
         let app = s.apps[s.machine.appIndex]
-        state.selectedApp = app.pid
+        state.selectedApp = s.machine.hasSelection ? app.pid : nil
+        state.listedApp = app.pid
         state.quitApps = s.marks.quitApps
         state.marks = s.marks.windows
         for a in s.apps[visible] {
@@ -172,6 +177,7 @@ final class SessionController {
         }
         // The selected app's windows are always listed; one is highlighted once the list is entered.
         if !app.windows.isEmpty {
+            // The list keeps its place while nothing is selected, so the rows stay under the pointer.
             var selectedWindow: Int?
             if case .window(_, let w) = s.machine.selection { selectedWindow = w }
             let layout = switcherListLayout(rowCount: app.windows.count, tileWidth: tile, screen: s.screen, roomForTiles: state.tilePreview != nil)
@@ -179,7 +185,7 @@ final class SessionController {
             state.listWidth = layout.width
             let range = GridNavigation.visibleRange(count: app.windows.count, selected: selectedWindow ?? 0, maxVisible: layout.maxVisibleRows)
             state.windows = app.windows[range].map { .init(id: $0.id, title: $0.title, isMinimized: $0.isMinimized) }
-            state.selectedWindow = selectedWindow.map { app.windows[$0].id }
+            state.selectedWindow = s.selectedWindow?.id
             state.hiddenAbove = range.lowerBound
             state.hiddenBelow = app.windows.count - range.upperBound
             state.expandedAppName = app.name
@@ -269,7 +275,7 @@ final class SessionController {
         state.appName = s.app.name
         state.appIcon = s.app.icon
         state.columns = s.machine.columns
-        state.selected = s.machine.selected
+        state.selected = s.machine.hasSelection ? s.machine.selected : nil
         state.cardWidth = s.cardWidth
         state.quitApp = s.machine.quitApp
         let tiles = s.machine.tiles
@@ -293,11 +299,13 @@ final class SessionController {
             return
         case .switcher(var s):
             var response = s.machine.handle(key)
-            if case .digit(let n) = key, let window = s.selectedWindow ?? s.appFrontWindow {
+            // With nothing selected (the pointer on the backdrop), only ⇧T, which needs no target, acts.
+            let targeted = s.machine.hasSelection || key == .letter("T")
+            if targeted, case .digit(let n) = key, let window = s.selectedWindow ?? s.appFrontWindow {
                 // On the app row, a digit pins the app's front window, as T tags it.
                 if s.pins.toggle(n, window: Self.pinned(window, of: s.apps[s.machine.appIndex])) { response = .changed }
             }
-            if key.isLetter {
+            if targeted, key.isLetter {
                 let app = s.apps[s.machine.appIndex]
                 let target = s.selectedWindow.map { SwitcherMarks.Target(id: $0.id, isMinimized: $0.isMinimized) }
                 // T on the app row tags the app's front window.
@@ -314,7 +322,7 @@ final class SessionController {
             }
         case .overview(var s):
             var response = s.machine.handle(key)
-            if case .digit(let n) = key, s.app.windows.indices.contains(s.machine.selected),
+            if case .digit(let n) = key, s.machine.hasSelection, s.app.windows.indices.contains(s.machine.selected),
                s.pins.toggle(n, window: Self.pinned(s.app.windows[s.machine.selected], of: s.app)) {
                 response = .changed
             }
@@ -327,6 +335,62 @@ final class SessionController {
             session = .overview(s)
             if response == .changed { renderOverview(s) }
         }
+    }
+
+    // MARK: Mouse
+
+    /// Follows the pointer: the app or window under it is selected, the backdrop selects nothing,
+    /// and a gap between items leaves the selection alone.
+    private func pointer(_ hit: PointerHit<HoverTarget>) {
+        switch session {
+        case .idle:
+            return
+        case .switcher(var s):
+            guard s.shown else { return }
+            let target: SwitcherSelection?
+            switch hit {
+            case .gap:
+                return
+            case .backdrop:
+                target = nil
+            case .item(.app(let pid)):
+                guard let i = s.apps.firstIndex(where: { $0.pid == pid }) else { return }
+                target = .app(i)
+            case .item(.window(let id)):
+                let i = s.machine.appIndex
+                guard let w = s.apps[i].windows.firstIndex(where: { $0.id == id }) else { return }
+                target = .window(app: i, window: w)
+            }
+            guard s.machine.point(at: target) == .changed else { return }
+            log.debug("switcher pointer -> \(String(describing: s.machine.selection), privacy: .public) selected=\(s.machine.hasSelection)")
+            session = .switcher(s)
+            renderSwitcher(s)
+        case .overview(var s):
+            let index: Int?
+            switch hit {
+            case .gap, .item(.app):
+                return
+            case .backdrop:
+                index = nil
+            case .item(.window(let id)):
+                guard let i = s.app.windows.firstIndex(where: { $0.id == id }) else { return }
+                index = i
+            }
+            guard s.machine.point(at: index) == .changed else { return }
+            session = .overview(s)
+            renderOverview(s)
+        }
+    }
+
+    /// Scrolling steps through the switcher's window list, or the overview's cards, like the arrow keys.
+    private func scroll(_ steps: Int) {
+        let key: SessionKey
+        switch session {
+        case .idle: return
+        case .switcher: key = steps > 0 ? .down : .up
+        case .overview: key = steps > 0 ? .right : .left
+        }
+        for _ in 0..<abs(steps) { handleKey(key) }
     }
 
     private func commit() {
@@ -343,13 +407,16 @@ final class SessionController {
             let tiled = s.tiledWindows.filter { mayAct(on: $0.app.pid) }
             if let layout = s.marks.tiles.layout(forCount: tiled.count) {
                 // A layout replaces the switch: the tiled windows come to the front instead.
-                // Ending on an app (not in its list) focuses its tagged front window.
-                let focus = s.marks.tiles.focusTarget(selected: (s.selectedWindow ?? s.appFrontWindow)?.id)
+                // Ending on an app (not in its list) focuses its tagged front window; ending on
+                // nothing, window ①.
+                let selected = s.machine.hasSelection ? (s.selectedWindow ?? s.appFrontWindow)?.id : nil
+                let focus = s.marks.tiles.focusTarget(selected: selected)
                 tile(tiled.map { ($0.window, $0.app.pid) }, layout: layout, on: s.screen, focus: focus)
                 return
             }
             let app = s.apps[s.machine.appIndex]
-            guard mayAct(on: app.pid), s.marks.shouldSwitch(pid: app.pid, window: s.selectedWindow?.id) else { return }
+            // Released with the pointer on the backdrop: the marks apply, focus stays where it was.
+            guard s.machine.hasSelection, mayAct(on: app.pid), s.marks.shouldSwitch(pid: app.pid, window: s.selectedWindow?.id) else { return }
             if let window = s.selectedWindow {
                 WindowActions.focus(window, pid: app.pid)
             } else {

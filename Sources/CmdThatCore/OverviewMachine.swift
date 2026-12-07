@@ -32,6 +32,10 @@ public struct OverviewMachine: Equatable, Sendable {
     public let isMinimized: [Bool]
     public private(set) var columns: Int
     public private(set) var selected: Int
+    /// False while the mouse pointer rests on the backdrop, off every card: releasing cmd then
+    /// raises nothing, and M, W, T and digits have no target. `selected` keeps the last card,
+    /// where the keyboard resumes.
+    public private(set) var hasSelection = true
     public private(set) var marks: [Int: WindowMark] = [:]
     public private(set) var quitApp = false
     /// Windows tagged with T, by index.
@@ -47,9 +51,15 @@ public struct OverviewMachine: Equatable, Sendable {
 
     public mutating func handle(_ key: SessionKey) -> SessionResponse {
         let before = self
+        if !hasSelection, key.isNavigation {
+            // Moving resumes from the last card, as if it had stayed selected.
+            hasSelection = true
+        }
         switch key {
         case .escape:
             return .cancel
+        case .letter("m") where !hasSelection, .letter("w") where !hasSelection, .letter("t") where !hasSelection:
+            break // no target
         case .left, .right, .up, .down:
             selected = GridNavigation.move(selected, count: count, columns: columns, key: key)
         case .grave(let reverse), .tab(let reverse):
@@ -70,6 +80,21 @@ public struct OverviewMachine: Equatable, Sendable {
         return self == before ? .unchanged : .changed
     }
 
+    /// Follows the mouse pointer: selects the card under it, or nothing (nil) when it rests on the
+    /// backdrop. An index out of range is ignored.
+    public mutating func point(at index: Int?) -> SessionResponse {
+        let before = self
+        if let index {
+            if (0..<count).contains(index) {
+                selected = index
+                hasSelection = true
+            }
+        } else {
+            hasSelection = false
+        }
+        return self == before ? .unchanged : .changed
+    }
+
     public func plan() -> OverviewPlan {
         if quitApp { return OverviewPlan(quitApp: true) }
         let minimize = marks.filter { $0.value == .minimize }.map(\.key).sorted()
@@ -77,10 +102,10 @@ public struct OverviewMachine: Equatable, Sendable {
         if !tiles.isEmpty {
             return OverviewPlan(
                 minimize: minimize, close: close, tile: tiles.order,
-                layout: tiles.layout(forCount: tiles.order.count), raise: tiles.focusTarget(selected: selected)
+                layout: tiles.layout(forCount: tiles.order.count), raise: tiles.focusTarget(selected: hasSelection ? selected : nil)
             )
         }
-        let raise = (count > 0 && marks[selected] == nil) ? selected : nil
+        let raise = (hasSelection && count > 0 && marks[selected] == nil) ? selected : nil
         return OverviewPlan(minimize: minimize, close: close, raise: raise)
     }
 

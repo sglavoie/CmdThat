@@ -324,3 +324,113 @@ import Testing
         #expect(SessionWord(raw: 0).mode == .idle)
     }
 }
+
+@Suite struct PointerTests {
+    @Test func switcherFollowsThePointer() {
+        var m = SwitcherMachine(windowCounts: [2, 3, 0])!
+        #expect(m.point(at: .app(2)) == .changed)
+        #expect(m.selection == .app(2) && m.hasSelection)
+        #expect(m.point(at: .window(app: 1, window: 2)) == .changed)
+        #expect(m.selection == .window(app: 1, window: 2))
+        #expect(m.point(at: .window(app: 1, window: 2)) == .unchanged)
+        // Targets that no longer exist are ignored.
+        #expect(m.point(at: .window(app: 2, window: 0)) == .unchanged)
+        #expect(m.point(at: .app(3)) == .unchanged)
+    }
+
+    @Test func switcherBackdropClearsAndKeysResumeFromTheLastItem() {
+        var m = SwitcherMachine(windowCounts: [2, 3])!
+        _ = m.point(at: .window(app: 1, window: 1))
+        #expect(m.point(at: nil) == .changed)
+        #expect(!m.hasSelection && m.selection == .window(app: 1, window: 1))
+        #expect(m.point(at: nil) == .unchanged)
+        // Letters and digits do not bring the selection back.
+        #expect(m.handle(.letter("m")) == .unchanged)
+        #expect(m.handle(.digit(1)) == .unchanged)
+        #expect(!m.hasSelection)
+        // A move resumes from where it was.
+        #expect(m.handle(.down) == .changed)
+        #expect(m.hasSelection && m.selection == .window(app: 1, window: 2))
+        // Even a move that goes nowhere brings the selection back.
+        _ = m.point(at: nil)
+        #expect(m.handle(.down) == .changed)
+        #expect(m.hasSelection && m.selection == .window(app: 1, window: 2))
+        #expect(m.handle(.escape) == .cancel)
+    }
+
+    @Test func overviewFollowsThePointer() {
+        var m = OverviewMachine(isMinimized: [false, false, false], columns: 3)
+        #expect(m.point(at: 2) == .changed)
+        #expect(m.selected == 2)
+        #expect(m.point(at: 5) == .unchanged)
+        #expect(m.point(at: nil) == .changed)
+        #expect(!m.hasSelection && m.selected == 2)
+        #expect(m.handle(.left) == .changed)
+        #expect(m.hasSelection && m.selected == 1)
+    }
+
+    @Test func overviewWithNothingSelectedAppliesMarksButRaisesNothing() {
+        var m = OverviewMachine(isMinimized: [false, false, false], columns: 3)
+        _ = m.handle(.letter("w"))
+        _ = m.point(at: 1)
+        _ = m.handle(.letter("t"))
+        _ = m.point(at: nil)
+        // M, W and T need a target; ⇧T and Q do not.
+        #expect(m.handle(.letter("m")) == .unchanged)
+        #expect(m.handle(.letter("w")) == .unchanged)
+        #expect(m.handle(.letter("t")) == .unchanged)
+        #expect(m.marks == [0: .close] && m.tiles.order == [1])
+        let plan = m.plan()
+        #expect(plan.close == [0] && plan.tile == [1] && plan.raise == 1) // tiles focus window ①
+        #expect(m.handle(.letter("q")) == .changed)
+        #expect(m.plan().quitApp)
+    }
+
+    @Test func overviewWithNothingSelectedAndNoTilesRaisesNothing() {
+        var m = OverviewMachine(isMinimized: [false, false], columns: 2)
+        _ = m.point(at: nil)
+        #expect(m.plan() == OverviewPlan())
+    }
+}
+
+@Suite struct PointerRegionTests {
+    let regions: [PointerRegion<Int>] = [
+        .init(.group, frame: CGRect(x: 0, y: 0, width: 100, height: 100)),
+        .init(.item(1), frame: CGRect(x: 0, y: 0, width: 40, height: 20)),
+        .init(.item(2), frame: CGRect(x: 50, y: 0, width: 40, height: 20)),
+    ]
+
+    @Test func itemsWinOverTheirGroup() {
+        #expect(PointerRegion.hit(CGPoint(x: 10, y: 10), in: regions) == .item(1))
+        #expect(PointerRegion.hit(CGPoint(x: 60, y: 10), in: regions) == .item(2))
+    }
+
+    @Test func gapsInsideAGroupAndTheBackdropOutside() {
+        #expect(PointerRegion.hit(CGPoint(x: 45, y: 10), in: regions) == .gap)
+        #expect(PointerRegion.hit(CGPoint(x: 50, y: 80), in: regions) == .gap)
+        #expect(PointerRegion.hit(CGPoint(x: 150, y: 10), in: regions) == .backdrop)
+        #expect(PointerRegion<Int>.hit(.zero, in: []) == .backdrop)
+    }
+}
+
+@Suite struct ScrollStepperTests {
+    @Test func wheelNotchIsOneStep() {
+        var s = ScrollStepper()
+        #expect(s.steps(deltaY: -3, precise: false) == 1)
+        #expect(s.steps(deltaY: 1, precise: false) == -1)
+        #expect(s.steps(deltaY: 0, precise: false) == 0)
+    }
+
+    @Test func trackpadTravelAddsUp() {
+        var s = ScrollStepper()
+        #expect(s.steps(deltaY: -10, precise: true) == 0)
+        #expect(s.steps(deltaY: -10, precise: true) == 0)
+        #expect(s.steps(deltaY: -10, precise: true) == 1)
+        #expect(s.steps(deltaY: -50, precise: true) == 2)
+        // Turning back drops what was left over in the other direction.
+        #expect(s.steps(deltaY: 20, precise: true) == 0)
+        #expect(s.steps(deltaY: 4, precise: true) == -1)
+        s.reset()
+        #expect(s.steps(deltaY: 23, precise: true) == 0)
+    }
+}

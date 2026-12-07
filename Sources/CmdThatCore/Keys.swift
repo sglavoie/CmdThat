@@ -42,6 +42,14 @@ public enum SessionKey: Equatable, Sendable {
         return false
     }
 
+    /// Keys that move the selection.
+    public var isNavigation: Bool {
+        switch self {
+        case .tab, .grave, .left, .right, .up, .down: return true
+        default: return false
+        }
+    }
+
     /// Keys that toggle something, so holding one down must not repeat it.
     public var isToggle: Bool {
         switch self {

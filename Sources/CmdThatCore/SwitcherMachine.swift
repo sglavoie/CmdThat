@@ -21,6 +21,9 @@ public enum SwitcherSelection: Equatable, Sendable {
 public struct SwitcherMachine: Equatable, Sendable {
     public private(set) var windowCounts: [Int]
     public private(set) var selection: SwitcherSelection
+    /// False while the mouse pointer rests on the backdrop, off every app and window: releasing alt
+    /// then switches nowhere. `selection` keeps the last item, where the keyboard resumes.
+    public private(set) var hasSelection = true
 
     /// Starts a session. The previous app (index 1) is selected, or the last app when reversed.
     /// Returns nil when there are no apps.
@@ -39,7 +42,11 @@ public struct SwitcherMachine: Equatable, Sendable {
     }
 
     public mutating func handle(_ key: SessionKey) -> SessionResponse {
-        let old = selection
+        let old = self
+        if !hasSelection, key.isNavigation {
+            // Moving resumes from the last item, as if it had stayed selected.
+            hasSelection = true
+        }
         switch key {
         case .escape:
             return .cancel
@@ -76,7 +83,26 @@ public struct SwitcherMachine: Equatable, Sendable {
         case .letter, .digit, .other:
             break
         }
-        return selection == old ? .unchanged : .changed
+        return self == old ? .unchanged : .changed
+    }
+
+    /// Follows the mouse pointer: selects the app or window under it, or nothing (nil) when it
+    /// rests on the backdrop. A target that no longer exists is ignored.
+    public mutating func point(at target: SwitcherSelection?) -> SessionResponse {
+        let old = self
+        switch target {
+        case nil:
+            hasSelection = false
+        case .app(let i)?:
+            guard windowCounts.indices.contains(i) else { break }
+            selection = .app(i)
+            hasSelection = true
+        case .window(let i, let w)?:
+            guard windowCounts.indices.contains(i), (0..<windowCounts[i]).contains(w) else { break }
+            selection = .window(app: i, window: w)
+            hasSelection = true
+        }
+        return self == old ? .unchanged : .changed
     }
 
     /// Updates window counts while a session is open (apps keep their order). Clamps the selection.

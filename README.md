@@ -66,6 +66,19 @@ A quick ⌥⇥ (under 150 ms) switches to the previous app without showing the p
 
 H, J, K and L move like the arrow keys in both panels, Vim-style.
 
+### Mouse
+
+In either panel, the mouse points and the keyboard decides:
+
+- Moving the pointer over an app, a window row or a card selects it; no click is needed. The
+  pointer selects only once it moves, so one resting where a panel opens changes nothing.
+- On the backdrop, off every app and window, nothing is selected: releasing the key leaves
+  focus where it was, but marks, tiles and pins still apply. Meanwhile M, W, T, Q (⌥⇥ only) and
+  the digits do nothing, and an arrow key, ⇥ or \` picks up from the last selection.
+- Scrolling steps through the ⌥⇥ window list (up from the first window goes back to the app row)
+  or through the ⌘\` cards.
+- Clicks do nothing; releasing ⌥ (⌘) applies the selection as usual.
+
 ### Tile marks
 
 Tag up to six windows with T, from as many apps as you like: tags stay as you move between apps,
@@ -180,7 +193,7 @@ keyboard). While secure input is on, macOS hides keys from every event tap, so t
 - Windows on the **current Space**, on all displays, including minimized windows. Windows on other
   Spaces and fullscreen apps are not listed.
 - Windows of hidden apps are listed (they come back when chosen).
-- No mouse support, no configurable bindings (yet).
+- No configurable bindings (yet).
 
 ## How it works
 
@@ -216,3 +229,6 @@ copy only, so a stray session cannot touch your own windows.
 9. Two displays: panels appear on the display of the frontmost window.
 10. ⌥⇥ to an app, T, ⇥ to another app, T, release: the two sit side by side, the last selected one focused. Again with ⇧T: stacked instead.
 11. ⌘\` in an app with 3+ windows: T on three, ⇧T to cycle the preview, release: they tile as previewed. A minimized window tagged with T comes back in its slot.
+12. ⌥⇥ with the pointer resting on an app tile: nothing changes until the mouse moves. Hover another app, then one of its windows, release: that window comes front. Scroll over the list: the selection steps through it.
+13. ⌥⇥, hover a window, then move the pointer to the empty backdrop: no highlight. W does nothing; ← moves on from the last window. Hover the backdrop again with a mark pending, release: the mark applies and focus stays put.
+14. ⌘\` with 3+ windows: hover a card, release: it comes front. Hover the backdrop, release: nothing is raised. Click anywhere: nothing happens.

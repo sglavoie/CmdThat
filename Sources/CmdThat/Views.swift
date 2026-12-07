@@ -2,13 +2,37 @@ import AppKit
 import CmdThatCore
 import SwiftUI
 
+/// What the mouse can point at in a panel: an app (switcher row) or a window (list row or card).
+enum HoverTarget: Hashable {
+    case app(pid_t)
+    case window(CGWindowID)
+}
+
+typealias HoverRegion = PointerRegion<HoverTarget>
+
 /// A borderless, non-activating floating panel: it never takes focus from the frontmost app.
 /// It covers the whole screen, menu bar and Dock included, the way LaunchGrid's Full Screen mode does.
+///
+/// The mouse only points: moving it over an app or window selects it (`onPointer`), and scrolling
+/// steps through the items (`onScroll`). Clicks do nothing; releasing the modifier still decides.
 final class HUDPanel<Content: View>: NSPanel {
-    let hosting: NSHostingView<FullScreenHUD<Content>>
+    let hosting: HUDHostingView<Content>
+
+    /// What the pointer rests on, each time the mouse really moves (never when the panel opens
+    /// under a resting pointer, nor when its content moves under one).
+    var onPointer: ((PointerHit<HoverTarget>) -> Void)? {
+        get { hosting.onPointer }
+        set { hosting.onPointer = newValue }
+    }
+
+    /// Selection steps from the scroll wheel or trackpad: positive is next, negative previous.
+    var onScroll: ((Int) -> Void)? {
+        get { hosting.onScroll }
+        set { hosting.onScroll = newValue }
+    }
 
     init(rootView: Content) {
-        hosting = NSHostingView(rootView: FullScreenHUD(content: rootView))
+        hosting = HUDHostingView(rootView: FullScreenHUD(content: rootView))
         // The panel's frame is the screen's; the content must not resize it.
         hosting.sizingOptions = []
         super.init(contentRect: .zero, styleMask: [.borderless, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -21,7 +45,6 @@ final class HUDPanel<Content: View>: NSPanel {
         hasShadow = false
         // The content is always drawn light-on-dark over the dimmed backdrop.
         appearance = NSAppearance(named: .darkAqua)
-        ignoresMouseEvents = true
         hidesOnDeactivate = false
         animationBehavior = .none
         isReleasedWhenClosed = false
@@ -31,17 +54,76 @@ final class HUDPanel<Content: View>: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
+    /// Scrolls and clicks are handled here, before SwiftUI's own views can take them.
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .scrollWheel:
+            hosting.scroll(event)
+        case .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown, .rightMouseUp,
+             .rightMouseDragged, .otherMouseDown, .otherMouseUp, .otherMouseDragged:
+            break // clicks do nothing
+        default:
+            super.sendEvent(event)
+        }
+    }
+
     /// Renders `view` and fills `screen` with the panel.
     func present(_ view: Content, on screen: NSScreen) {
-        hosting.rootView = FullScreenHUD(content: view)
+        hosting.rootView = FullScreenHUD(content: view) { [weak hosting] in hosting?.regions = $0 }
         if frame != screen.frame { setFrame(screen.frame, display: true) }
-        if !isVisible { orderFrontRegardless() }
+        if !isVisible {
+            hosting.panelWillAppear()
+            orderFrontRegardless()
+        }
+    }
+}
+
+/// The panel's content view: follows the mouse over the items its SwiftUI content reports.
+final class HUDHostingView<Content: View>: NSHostingView<FullScreenHUD<Content>> {
+    /// The items and groups on screen, top-left origin, as the content last laid them out.
+    var regions: [HoverRegion] = []
+    var onPointer: ((PointerHit<HoverTarget>) -> Void)?
+    var onScroll: ((Int) -> Void)?
+    /// Where the pointer was when last seen, in screen coordinates: a move event that does not
+    /// change it is not a real move.
+    private var lastPointer: NSPoint?
+    private var scroll = ScrollStepper()
+    private lazy var tracking = NSTrackingArea(
+        rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self, userInfo: nil
+    )
+
+    func panelWillAppear() {
+        lastPointer = NSEvent.mouseLocation
+        scroll.reset()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if !trackingAreas.contains(tracking) { addTrackingArea(tracking) }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let location = NSEvent.mouseLocation
+        guard location != lastPointer else { return }
+        lastPointer = location
+        let p = convert(event.locationInWindow, from: nil)
+        let point = isFlipped ? p : NSPoint(x: p.x, y: bounds.height - p.y)
+        onPointer?(HoverRegion.hit(point, in: regions))
+    }
+
+    func scroll(_ event: NSEvent) {
+        // Momentum after a flick would race through the list: only the fingers' travel counts.
+        guard event.momentumPhase.isEmpty else { return }
+        if event.phase.contains(.began) { scroll.reset() }
+        let steps = scroll.steps(deltaY: event.scrollingDeltaY, precise: event.hasPreciseScrollingDeltas)
+        if steps != 0 { onScroll?(steps) }
     }
 }
 
 /// Fills the screen with a blurred, dimmed backdrop and centers `content` on it.
 struct FullScreenHUD<Content: View>: View {
     var content: Content
+    var onRegions: ([HoverRegion]) -> Void = { _ in }
 
     var body: some View {
         ZStack {
@@ -51,6 +133,33 @@ struct FullScreenHUD<Content: View>: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
+        .coordinateSpace(name: hudSpace)
+        .onPreferenceChange(HoverRegionsKey.self) { onRegions($0) }
+    }
+}
+
+/// The panel's coordinate space, in which items report their frames.
+private let hudSpace = "hud"
+
+private struct HoverRegionsKey: PreferenceKey {
+    static var defaultValue: [HoverRegion] { [] }
+
+    static func reduce(value: inout [HoverRegion], nextValue: () -> [HoverRegion]) {
+        value.append(contentsOf: nextValue())
+    }
+}
+
+extension View {
+    /// Reports this view's frame to the panel, as an item the pointer selects or as a group of items.
+    func pointerRegion(_ kind: HoverRegion.Kind) -> some View {
+        background {
+            GeometryReader { g in
+                Color.clear.preference(
+                    key: HoverRegionsKey.self,
+                    value: [HoverRegion(kind, frame: g.frame(in: .named(hudSpace)))]
+                )
+            }
+        }
     }
 }
 
@@ -176,7 +285,10 @@ struct SwitcherViewState {
     }
 
     var apps: [App] = []
+    /// The selected app; nil when the pointer rests on the backdrop and nothing is selected.
     var selectedApp: pid_t?
+    /// The app whose windows are listed: the selected one, or the last one selected.
+    var listedApp: pid_t?
     /// Apps marked to quit on release (Q).
     var quitApps: Set<pid_t> = []
     /// Windows marked to minimize or close on release (M, W), by window ID.
@@ -213,13 +325,16 @@ struct SwitcherView: View {
         // The tile row sits in the top quarter of the screen, so the list below it has room
         // to grow: its font is as large as lets every window fit (see SwitcherListLayout).
         VStack(spacing: Self.rowToListSpacing) {
-            HStack(spacing: 4) {
-                ForEach(state.apps) { tile($0) }
+            VStack(spacing: Self.rowToListSpacing) {
+                HStack(spacing: 4) {
+                    ForEach(state.apps) { tile($0) }
+                }
+                .fixedSize()
+                if let windows = state.windows {
+                    windowList(windows).fixedSize()
+                }
             }
-            .fixedSize()
-            if let windows = state.windows {
-                windowList(windows).fixedSize()
-            }
+            .pointerRegion(.group)
             if let preview = state.tilePreview {
                 TilePreviewView(preview: preview).fixedSize()
             }
@@ -282,13 +397,15 @@ struct SwitcherView: View {
         .frame(width: state.tileWidth - 12)
         .padding(6)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(selected ? Color.white.opacity(0.18) : .clear))
+        .pointerRegion(.item(.app(app.id)))
     }
 
     private func windowList(_ windows: [SwitcherViewState.Window]) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(state.quitApps.contains(state.selectedApp ?? -1) ? "\(state.expandedAppName) — quits on release" : state.expandedAppName)
+        let quitting = state.quitApps.contains(state.listedApp ?? -1)
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(quitting ? "\(state.expandedAppName) — quits on release" : state.expandedAppName)
                 .font(.system(size: 11 * s, weight: .semibold))
-                .foregroundStyle(state.quitApps.contains(state.selectedApp ?? -1) ? Color.red : .secondary)
+                .foregroundStyle(quitting ? Color.red : .secondary)
                 .padding(.horizontal, 8 * s)
                 .padding(.bottom, 2 * s)
             if state.hiddenAbove > 0 { more(state.hiddenAbove) }
@@ -319,6 +436,7 @@ struct SwitcherView: View {
                 .padding(.horizontal, 8 * s).padding(.vertical, 5 * s)
                 .foregroundStyle(selected ? .white : .primary)
                 .background(RoundedRectangle(cornerRadius: 7 * s, style: .continuous).fill(selected ? Color.accentColor : .clear))
+                .pointerRegion(.item(.window(w.id)))
             }
             if state.hiddenBelow > 0 { more(state.hiddenBelow) }
         }
@@ -360,7 +478,8 @@ struct OverviewViewState {
     var appName = ""
     var appIcon: NSImage?
     var cards: [Card] = []
-    var selected: Int = 0
+    /// The selected card; nil when the pointer rests on the backdrop and nothing is selected.
+    var selected: Int?
     var columns: Int = 1
     var cardWidth: CGFloat = 280
     var quitApp = false
@@ -418,6 +537,7 @@ struct OverviewView: View {
             }
         }
         .opacity(state.quitApp ? 0.45 : 1)
+        .pointerRegion(.group)
     }
 
     private func card(_ card: OverviewViewState.Card, selected: Bool) -> some View {
@@ -463,6 +583,7 @@ struct OverviewView: View {
                 .strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 3)
                 .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(selected ? Color.white.opacity(0.12) : .clear))
         )
+        .pointerRegion(.item(.window(card.id)))
     }
 
     private func badge(_ mark: WindowMark) -> some View {
