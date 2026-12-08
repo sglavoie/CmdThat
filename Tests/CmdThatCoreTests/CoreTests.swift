@@ -26,6 +26,11 @@ import Testing
         #expect(KeyMapper.map(keyCode: 99, shift: false, characters: nil) == .other)
     }
 
+    @Test func dvorakPunctuationDoesNotTriggerQuitOrClose() {
+        #expect(KeyMapper.map(keyCode: KeyCode.q, shift: false, characters: "'") == .other)
+        #expect(KeyMapper.map(keyCode: KeyCode.w, shift: false, characters: ",") == .other)
+    }
+
     @Test func vimKeysMoveLikeArrows() {
         #expect(KeyMapper.map(keyCode: KeyCode.h, shift: false, characters: "h") == .left)
         #expect(KeyMapper.map(keyCode: KeyCode.j, shift: false, characters: "j") == .down)
