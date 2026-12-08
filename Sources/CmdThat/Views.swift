@@ -325,16 +325,19 @@ struct SwitcherView: View {
         // The tile row sits in the top quarter of the screen, so the list below it has room
         // to grow: its font is as large as lets every window fit (see SwitcherListLayout).
         VStack(spacing: Self.rowToListSpacing) {
-            VStack(spacing: Self.rowToListSpacing) {
+            VStack(spacing: 0) {
                 HStack(spacing: 4) {
                     ForEach(state.apps) { tile($0) }
                 }
                 .fixedSize()
+                .pointerRegion(.group)
                 if let windows = state.windows {
-                    windowList(windows).fixedSize()
+                    windowList(windows)
+                        .fixedSize()
+                        .padding(.top, Self.rowToListSpacing)
+                        .pointerRegion(.group)
                 }
             }
-            .pointerRegion(.group)
             if let preview = state.tilePreview {
                 TilePreviewView(preview: preview).fixedSize()
             }
