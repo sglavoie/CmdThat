@@ -22,6 +22,7 @@ import Testing
         #expect(KeyMapper.map(keyCode: KeyCode.m, shift: true, characters: "M") == .letter("m"))
         // With no usable characters, the ANSI position decides.
         #expect(KeyMapper.map(keyCode: KeyCode.q, shift: false, characters: nil) == .letter("q"))
+        #expect(KeyMapper.map(keyCode: KeyCode.q, shift: false, characters: "й") == .letter("q"))
         #expect(KeyMapper.map(keyCode: KeyCode.w, shift: false, characters: "∑") == .letter("w"))
         #expect(KeyMapper.map(keyCode: 99, shift: false, characters: nil) == .other)
     }
@@ -29,6 +30,13 @@ import Testing
     @Test func dvorakPunctuationDoesNotTriggerQuitOrClose() {
         #expect(KeyMapper.map(keyCode: KeyCode.q, shift: false, characters: "'") == .other)
         #expect(KeyMapper.map(keyCode: KeyCode.w, shift: false, characters: ",") == .other)
+    }
+
+    @Test func lithuanianQuitAndCloseFollowTheLayout() {
+        #expect(KeyMapper.map(keyCode: KeyCode.q, shift: false, characters: "ą") == .other)
+        #expect(KeyMapper.map(keyCode: KeyCode.w, shift: false, characters: "ž") == .other)
+        #expect(KeyMapper.map(keyCode: 42, shift: false, characters: "q") == .letter("q"))
+        #expect(KeyMapper.map(keyCode: 30, shift: false, characters: "w") == .letter("w"))
     }
 
     @Test func vimKeysMoveLikeArrows() {

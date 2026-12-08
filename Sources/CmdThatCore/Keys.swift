@@ -80,9 +80,10 @@ public enum KeyMapper {
         if isGrave(keyCode: keyCode, characters: characters) { return .grave(reverse: shift) }
         // By position: AZERTY's digit row types &é"' unshifted, and the slot should not depend on it.
         if let n = KeyCode.digit(keyCode) { return .digit(n) }
-        if let c = characters?.lowercased().first, c.isASCII {
-            guard c.isLetter else { return .other }
-            return vimMotion(c) ?? letter(c, shift: shift)
+        if let c = characters?.lowercased().first {
+            if c.isASCII && c.isLetter { return vimMotion(c) ?? letter(c, shift: shift) }
+            // Latin layouts can put another letter on a shortcut key, such as ą on US Q.
+            if c.isASCII || String(c).contains(/\p{script=Latin}/) { return .other }
         }
         switch keyCode {
         case KeyCode.h: return .left
