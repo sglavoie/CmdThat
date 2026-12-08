@@ -56,7 +56,10 @@ final class PinService {
         var changed = false
         for (slot, pin) in board.pins {
             let windows = apps.filter { pin.isSameApp(pid: $0.pid, bundleID: $0.bundleID) }.flatMap { app in
-                app.windows.map { PinCandidate(windowID: $0.id, pid: app.pid, bundleID: app.bundleID, title: $0.title) }
+                // The panel omits other Spaces, where the original pinned window may still be open.
+                store.allWindows(for: app.pid).map {
+                    PinCandidate(windowID: $0.id, pid: app.pid, bundleID: app.bundleID, title: $0.title)
+                }
             }
             if case .window(let id, let pid, _) = PinResolution.resolve(pin, windows: windows, apps: []),
                let window = windows.first(where: { $0.windowID == id && $0.pid == pid }) {

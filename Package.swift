@@ -14,6 +14,7 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .testTarget(name: "CmdThatCoreTests", dependencies: ["CmdThatCore"]),
+        .testTarget(name: "CmdThatTests", dependencies: ["CmdThat", "CmdThatCore"]),
         // Draws the README animation (docs/images/demo.webp) by running a scripted session
         // through CmdThatCore's real state machines: `just readme-media`.
         .executableTarget(name: "ReadmeDemo", dependencies: ["CmdThatCore"]),

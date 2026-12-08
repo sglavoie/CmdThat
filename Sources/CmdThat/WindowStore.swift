@@ -123,7 +123,7 @@ struct CachedWindow {
 @MainActor
 final class WindowStore {
     private(set) var mru = MRUOrder<pid_t>()
-    private var windowsByPid: [pid_t: [CachedWindow]] = [:]
+    private var windowsByPid: [pid_t: [CachedWindow]]
     private var watchers: [pid_t: AppWatcher] = [:]
     private var dirty = Set<pid_t>()
     private var flushScheduled = false
@@ -133,6 +133,10 @@ final class WindowStore {
 
     /// Called after any app's cached windows change.
     var onChange: (() -> Void)?
+
+    init(windowsByPid: [pid_t: [CachedWindow]] = [:]) {
+        self.windowsByPid = windowsByPid
+    }
 
     nonisolated static func isCandidate(_ app: NSRunningApplication) -> Bool {
         app.activationPolicy == .regular && !app.isTerminated && app.processIdentifier != getpid()
