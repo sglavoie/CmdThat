@@ -149,6 +149,37 @@ private func step(_ h: inout PinHistory, _ slot: Int, _ target: PinTarget, _ foc
         #expect(step(&h, 1, editor, browser) == editor) // and there again
     }
 
+    @Test func samePinReturnsAfterLaunchingItsApp() {
+        var history = PinHistory()
+        history.beginLaunch(slot: 1, from: browser)
+        #expect(step(&history, 1, editor, editor) == browser)
+        #expect(step(&history, 1, editor, browser) == editor)
+    }
+
+    @Test func reassigningALaunchingSlotDiscardsItsOrigin() {
+        var history = PinHistory()
+        var board = PinBoard()
+        board.toggle(1, window: pin(editor.windowID, pid: editor.pid))
+        history.beginLaunch(slot: 1, from: browser)
+        var edited = board
+        edited.toggle(1, window: pin(terminal.windowID, pid: terminal.pid))
+        history.pinsEdited(from: board, to: edited)
+        #expect(step(&history, 1, terminal, terminal) == nil)
+    }
+
+    @Test func launchFailureOnlyCancelsItsOwnReturn() {
+        var history = PinHistory()
+        let first = history.beginLaunch(slot: 1, from: browser)
+        let retry = history.beginLaunch(slot: 1, from: nil)
+        history.launchFailed(first)
+        #expect(step(&history, 1, editor, editor) == browser)
+
+        let next = history.beginLaunch(slot: 2, from: terminal)
+        history.launchFailed(retry)
+        history.launchFailed(next)
+        #expect(step(&history, 2, editor, editor) == nil)
+    }
+
     @Test func onThePinWithNowhereToGoBackItStays() {
         var h = PinHistory()
         #expect(step(&h, 1, editor, editor) == nil)

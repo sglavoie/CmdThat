@@ -1,3 +1,5 @@
+import Foundation
+
 /// A window pinned to a slot: digit n in a panel pins it, alt+n jumps to it from anywhere.
 ///
 /// Window IDs and pids only hold while the app runs, so the app's bundle ID and the window's title
@@ -156,15 +158,41 @@ public struct PinHistory: Equatable, Sendable {
     public private(set) var origin: PinTarget?
     private var lastSlot: Int?
     private var lastTarget: PinTarget?
+    private var pendingLaunch: UUID?
 
     public init() {}
+
+    /// Save the origin before launch takes focus. The new window ID is resolved on the next press.
+    @discardableResult
+    public mutating func beginLaunch(slot: Int, from focused: PinTarget?) -> UUID {
+        let request = UUID()
+        if !isLaunching(slot: slot) { origin = focused }
+        lastSlot = slot
+        lastTarget = nil
+        pendingLaunch = request
+        return request
+    }
+
+    public func isLaunching(slot: Int) -> Bool {
+        lastSlot == slot && pendingLaunch != nil
+    }
+
+    public mutating func launchFailed(_ request: UUID) {
+        if pendingLaunch == request { self = PinHistory() }
+    }
+
+    public mutating func pinsEdited(from old: PinBoard, to new: PinBoard) {
+        if let slot = lastSlot, old[slot] != new[slot] { self = PinHistory() }
+    }
 
     /// Returns the window to focus, or nil when focus should stay where it is.
     public mutating func jump(slot: Int, to target: PinTarget, from focused: PinTarget?) -> PinTarget? {
         if focused == target {
             defer { self = PinHistory() }
-            return lastSlot == slot && lastTarget == target ? origin : nil
+            guard lastSlot == slot, pendingLaunch != nil || lastTarget == target else { return nil }
+            return origin
         }
+        pendingLaunch = nil
         lastSlot = slot
         lastTarget = target
         origin = focused

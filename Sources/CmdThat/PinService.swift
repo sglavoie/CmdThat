@@ -34,19 +34,20 @@ final class PinService {
     /// Replaces the pins with a session's edited copy, when released with changes.
     func replace(with new: PinBoard) {
         guard new != board else { return }
+        history.pinsEdited(from: board, to: new)
         board = new
         saved()
         pinLog.notice("pins: \(self.describe(), privacy: .public)")
     }
 
     func unpin(_ slot: Int) {
-        board.unpin(slot)
-        saved()
+        var new = board
+        new.unpin(slot)
+        replace(with: new)
     }
 
     func clear() {
-        board.clear()
-        saved()
+        replace(with: PinBoard())
     }
 
     /// Lets pins whose window has a new ID (its app or CmdThat relaunched) find it again by title,
@@ -101,15 +102,18 @@ final class PinService {
             guard let app = mine.first(where: { $0.processIdentifier == pid }) else { return }
             let snapshot = store.appSnapshot(app, onscreen: OnscreenWindows.current())
             guard let front = snapshot.windows.first(where: { !$0.isMinimized }) ?? store.allWindows(for: pid).first else {
-                history = PinHistory()
+                if !history.isLaunching(slot: slot) { history = PinHistory() }
                 WindowActions.activate(snapshot) // no windows at all: the app itself
                 return
             }
             target = PinTarget(pid: pid, windowID: front.id)
         case .launch(let bundleID):
             guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return NSSound.beep() }
-            history = PinHistory()
-            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+            let request = history.beginLaunch(slot: slot, from: Self.focusedWindow())
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { [weak self] _, error in
+                guard error != nil else { return }
+                Task { @MainActor in self?.history.launchFailed(request) }
+            }
             return
         case .nothing:
             return NSSound.beep()
