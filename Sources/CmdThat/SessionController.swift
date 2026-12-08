@@ -7,7 +7,7 @@ private let log = Logger(subsystem: "com.sglavoie.cmdthat", category: "session")
 /// Runs alt+tab and cmd+` sessions: turns tap events into state-machine steps, panels and actions.
 @MainActor
 final class SessionController {
-    private struct SwitcherSession {
+    struct SwitcherSession {
         var token: SessionWord
         var machine: SwitcherMachine
         var apps: [AppSnapshot]
@@ -21,6 +21,19 @@ final class SessionController {
         var selectedWindow: WindowSnapshot? {
             guard machine.hasSelection, case .window(let i, let w) = machine.selection else { return nil }
             return apps[i].windows[w]
+        }
+
+        mutating func refreshWindows(using windowsForApp: (AppSnapshot) -> [WindowSnapshot]) {
+            var selectedWindowIndex: Int?
+            for i in apps.indices {
+                let windows = windowsForApp(apps[i])
+                if case .window(let app, let row) = machine.selection, app == i {
+                    let id = apps[i].windows[row].id
+                    selectedWindowIndex = windows.firstIndex { $0.id == id }
+                }
+                apps[i].windows = windows
+            }
+            machine.updateWindowCounts(apps.map(\.windows.count), selectedWindowIndex: selectedWindowIndex)
         }
 
         /// The window T tags on the app row: the selected app's front window.
@@ -543,10 +556,7 @@ final class SessionController {
     private func storeChanged() {
         guard case .switcher(var s) = session else { return }
         let onscreen = OnscreenWindows.current()
-        for i in s.apps.indices {
-            s.apps[i].windows = store.windows(for: s.apps[i].pid, appIsHidden: s.apps[i].isHidden, onscreen: onscreen)
-        }
-        s.machine.updateWindowCounts(s.apps.map(\.windows.count))
+        s.refreshWindows { store.windows(for: $0.pid, appIsHidden: $0.isHidden, onscreen: onscreen) }
         session = .switcher(s)
         if s.shown { renderSwitcher(s) }
     }

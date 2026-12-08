@@ -105,15 +105,15 @@ public struct SwitcherMachine: Equatable, Sendable {
         return self == old ? .unchanged : .changed
     }
 
-    /// Updates window counts while a session is open (apps keep their order). Clamps the selection.
-    public mutating func updateWindowCounts(_ counts: [Int]) {
+    /// Follows the selected window to its new index, or clamps its old row if the window closed.
+    public mutating func updateWindowCounts(_ counts: [Int], selectedWindowIndex: Int? = nil) {
         guard counts.count == windowCounts.count else { return }
         windowCounts = counts
         if case .window(let i, let w) = selection {
             if counts[i] == 0 {
                 selection = .app(i)
-            } else if w >= counts[i] {
-                selection = .window(app: i, window: counts[i] - 1)
+            } else {
+                selection = .window(app: i, window: min(max(0, selectedWindowIndex ?? w), counts[i] - 1))
             }
         }
     }
