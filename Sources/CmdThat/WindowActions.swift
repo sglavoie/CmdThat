@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import CmdThatCore
 
 /// Focusing a specific window of another app from a background agent.
 ///
@@ -68,10 +69,10 @@ enum WindowActions {
     }
 
     /// Activates an app the way cmd+tab does: its frontmost visible window, never un-minimizing.
-    static func activate(_ app: AppSnapshot) {
+    static func activate(_ app: AppSnapshot, excluding marks: [CGWindowID: WindowMark] = [:]) {
         let running = NSRunningApplication(processIdentifier: app.pid)
         if running?.isHidden == true { running?.unhide() }
-        if let front = app.windows.first(where: { !$0.isMinimized }) {
+        if let front = app.windowForActivation(excluding: marks) {
             focus(front, pid: app.pid)
         } else if !SkyLight.focus(pid: app.pid, windowID: 0) {
             running?.activate()

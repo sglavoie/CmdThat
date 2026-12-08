@@ -73,7 +73,9 @@ struct SwitcherState {
         }
         let app = apps[machine.appIndex]
         guard marks.shouldSwitch(pid: app.pid, window: selectedWindow?.id) else { return }
-        if let w = selectedWindow ?? appFrontWindow { world.focus(w.id) }
+        if let w = selectedWindow ?? world.windows(of: app.pid).first(where: { !$0.isMinimized }) {
+            world.focus(w.id)
+        }
     }
 }
 

@@ -16,6 +16,10 @@ struct AppSnapshot {
     let icon: NSImage
     let isHidden: Bool
     var windows: [WindowSnapshot]
+
+    func windowForActivation(excluding marks: [CGWindowID: WindowMark]) -> WindowSnapshot? {
+        windows.first { !$0.isMinimized && marks[$0.id] == nil }
+    }
 }
 
 /// The windows currently on screen (current Space, all displays), front to back.

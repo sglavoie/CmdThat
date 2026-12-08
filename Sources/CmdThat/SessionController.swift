@@ -420,7 +420,7 @@ final class SessionController {
             if let window = s.selectedWindow {
                 WindowActions.focus(window, pid: app.pid)
             } else {
-                WindowActions.activate(app)
+                WindowActions.activate(app, excluding: s.marks.windows)
             }
         case .overview(let s):
             pins.replace(with: s.pins)
