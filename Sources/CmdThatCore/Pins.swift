@@ -151,19 +151,22 @@ public struct PinTarget: Equatable, Sendable {
     }
 }
 
-/// Remembers where the last jump came from, so pressing alt+n on the window it pins goes back.
+/// Pressing the same pin shortcut at its last destination returns to the origin.
 public struct PinHistory: Equatable, Sendable {
     public private(set) var origin: PinTarget?
+    private var lastSlot: Int?
+    private var lastTarget: PinTarget?
 
     public init() {}
 
-    /// Where alt+n should go, given the window it resolves to and the focused one: the target,
-    /// or back where the last jump came from when the target already has focus. Nil: stay.
-    public mutating func jump(to target: PinTarget, from focused: PinTarget?) -> PinTarget? {
-        if let focused, focused == target {
-            defer { origin = nil }
-            return origin == target ? nil : origin
+    /// Returns the window to focus, or nil when focus should stay where it is.
+    public mutating func jump(slot: Int, to target: PinTarget, from focused: PinTarget?) -> PinTarget? {
+        if focused == target {
+            defer { self = PinHistory() }
+            return lastSlot == slot && lastTarget == target ? origin : nil
         }
+        lastSlot = slot
+        lastTarget = target
         origin = focused
         return target
     }

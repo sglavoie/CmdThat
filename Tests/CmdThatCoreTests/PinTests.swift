@@ -133,8 +133,8 @@ private final class PinStore: SessionStore {
     }
 }
 
-private func step(_ h: inout PinHistory, _ target: PinTarget, _ focused: PinTarget?) -> PinTarget? {
-    h.jump(to: target, from: focused)
+private func step(_ h: inout PinHistory, _ slot: Int, _ target: PinTarget, _ focused: PinTarget?) -> PinTarget? {
+    h.jump(slot: slot, to: target, from: focused)
 }
 
 @Suite struct PinHistoryTests {
@@ -144,23 +144,41 @@ private func step(_ h: inout PinHistory, _ target: PinTarget, _ focused: PinTarg
 
     @Test func pressingAgainGoesBackAndForth() {
         var h = PinHistory()
-        #expect(step(&h, editor, browser) == editor)
-        #expect(step(&h, editor, editor) == browser) // back
-        #expect(step(&h, editor, browser) == editor) // and there again
+        #expect(step(&h, 1, editor, browser) == editor)
+        #expect(step(&h, 1, editor, editor) == browser) // back
+        #expect(step(&h, 1, editor, browser) == editor) // and there again
     }
 
     @Test func onThePinWithNowhereToGoBackItStays() {
         var h = PinHistory()
-        #expect(step(&h, editor, editor) == nil)
-        #expect(step(&h, editor, nil) == editor)
-        #expect(step(&h, editor, editor) == nil)
+        #expect(step(&h, 1, editor, editor) == nil)
+        #expect(step(&h, 1, editor, nil) == editor)
+        #expect(step(&h, 1, editor, editor) == nil)
     }
 
     @Test func chainsAcrossSlots() {
         var h = PinHistory()
-        #expect(step(&h, editor, terminal) == editor)
-        #expect(step(&h, browser, editor) == browser)
-        #expect(step(&h, browser, browser) == editor)
+        #expect(step(&h, 1, editor, terminal) == editor)
+        #expect(step(&h, 2, browser, editor) == browser)
+        #expect(step(&h, 2, browser, browser) == editor)
+    }
+
+    @Test func manuallyFocusingAnotherPinnedWindowDoesNotReturnToThePreviousOrigin() {
+        var h = PinHistory()
+        #expect(step(&h, 1, editor, terminal) == editor)
+        #expect(step(&h, 2, browser, browser) == nil)
+    }
+
+    @Test func twoSlotsResolvingToTheSameWindowDoNotShareAReturnJump() {
+        var h = PinHistory()
+        #expect(step(&h, 1, editor, terminal) == editor)
+        #expect(step(&h, 2, editor, editor) == nil)
+    }
+
+    @Test func reassigningTheSameSlotDoesNotReuseItsReturnJump() {
+        var h = PinHistory()
+        #expect(step(&h, 1, editor, terminal) == editor)
+        #expect(step(&h, 1, browser, browser) == nil)
     }
 }
 

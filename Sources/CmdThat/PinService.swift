@@ -101,18 +101,20 @@ final class PinService {
             guard let app = mine.first(where: { $0.processIdentifier == pid }) else { return }
             let snapshot = store.appSnapshot(app, onscreen: OnscreenWindows.current())
             guard let front = snapshot.windows.first(where: { !$0.isMinimized }) ?? store.allWindows(for: pid).first else {
+                history = PinHistory()
                 WindowActions.activate(snapshot) // no windows at all: the app itself
                 return
             }
             target = PinTarget(pid: pid, windowID: front.id)
         case .launch(let bundleID):
             guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return NSSound.beep() }
+            history = PinHistory()
             NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
             return
         case .nothing:
             return NSSound.beep()
         }
-        guard let destination = history.jump(to: target, from: Self.focusedWindow()) else { return }
+        guard let destination = history.jump(slot: slot, to: target, from: Self.focusedWindow()) else { return }
         focus(destination)
     }
 
