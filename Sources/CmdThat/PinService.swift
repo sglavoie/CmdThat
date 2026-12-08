@@ -53,6 +53,9 @@ final class PinService {
     /// so their badges show in a panel before the first jump, and keeps each pin's saved title
     /// current, so that finding it again works with the title it has now.
     func reconcile(_ apps: [AppSnapshot]) {
+        guard !board.isEmpty else { return }
+        // An overview shows one app, but another running copy can still own the pin.
+        let running = NSWorkspace.shared.runningApplications.map { PinApp(pid: $0.processIdentifier, bundleID: $0.bundleIdentifier) }
         var changed = false
         for (slot, pin) in board.pins {
             let windows = apps.filter { pin.isSameApp(pid: $0.pid, bundleID: $0.bundleID) }.flatMap { app in
@@ -61,7 +64,7 @@ final class PinService {
                     PinCandidate(windowID: $0.id, pid: app.pid, bundleID: app.bundleID, title: $0.title)
                 }
             }
-            if case .window(let id, let pid, _) = PinResolution.resolve(pin, windows: windows, apps: []),
+            if case .window(let id, let pid, _) = PinResolution.resolve(pin, windows: windows, apps: running),
                let window = windows.first(where: { $0.windowID == id && $0.pid == pid }) {
                 changed = board.rebind(slot, to: Self.pinned(window, name: pin.appName)) || changed
             }

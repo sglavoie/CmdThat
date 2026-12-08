@@ -100,6 +100,17 @@ private final class PinStore: SessionStore {
         #expect(PinResolution.resolve(pin(100), windows: windows, apps: relaunched) == .window(windowID: 8, pid: 11, rebound: true))
     }
 
+    @Test func closedWindowFallsBackToItsRunningAppDespiteMatchingTitle() {
+        let finder = "com.apple.finder"
+        let closed = pin(101, bundle: finder, title: "Downloads")
+        let windows = [
+            PinCandidate(windowID: 303, pid: closed.pid, bundleID: finder, title: "Documents"),
+            PinCandidate(windowID: 202, pid: closed.pid, bundleID: finder, title: "Downloads"),
+        ]
+        let running = [PinApp(pid: closed.pid, bundleID: finder)]
+        #expect(PinResolution.resolve(closed, windows: windows, apps: running) == .app(pid: closed.pid))
+    }
+
     @Test func fallsBackToTheAppThenToLaunchingIt() {
         #expect(PinResolution.resolve(pin(100, title: "gone"), windows: [], apps: apps) == .app(pid: 10))
         #expect(PinResolution.resolve(pin(100), windows: [], apps: []) == .launch(bundleID: "com.example.editor"))

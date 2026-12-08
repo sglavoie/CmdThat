@@ -124,14 +124,15 @@ public enum PinResolution: Equatable, Sendable {
         if windows.contains(where: { $0.windowID == pin.windowID && $0.pid == pin.pid }) {
             return .window(windowID: pin.windowID, pid: pin.pid, rebound: false)
         }
+        // A missing window ID in the original process means the window closed.
+        let running = apps.filter { pin.isSameApp(pid: $0.pid, bundleID: $0.bundleID) }
+        if running.contains(where: { $0.pid == pin.pid }) { return .app(pid: pin.pid) }
         // After a relaunch the window has a new ID: an untouched title finds it again.
         if !pin.title.isEmpty,
            let match = windows.first(where: { pin.isSameApp(pid: $0.pid, bundleID: $0.bundleID) && $0.title == pin.title }) {
             return .window(windowID: match.windowID, pid: match.pid, rebound: true)
         }
-        // The running app with the pin's pid first: two copies of an app share a bundle ID.
-        let running = apps.filter { pin.isSameApp(pid: $0.pid, bundleID: $0.bundleID) }
-        if let app = running.first(where: { $0.pid == pin.pid }) ?? running.first {
+        if let app = running.first {
             return .app(pid: app.pid)
         }
         if let bundleID = pin.bundleID { return .launch(bundleID: bundleID) }
