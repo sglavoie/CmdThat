@@ -101,15 +101,11 @@ final class PinService {
         case .app(let pid):
             guard let app = mine.first(where: { $0.processIdentifier == pid }) else { return }
             let snapshot = store.appSnapshot(app, onscreen: OnscreenWindows.current())
-            guard let front = snapshot.windows.first(where: { !$0.isMinimized }) ?? store.allWindows(for: pid).first else {
-                if !history.isLaunching(slot: slot) { history = PinHistory() }
-                WindowActions.activate(snapshot) // no windows at all: the app itself
-                return
-            }
-            target = PinTarget(pid: pid, windowID: front.id)
+            let front = snapshot.windows.first(where: { !$0.isMinimized }) ?? store.allWindows(for: pid).first
+            target = PinTarget(pid: pid, windowID: front?.id)
         case .launch(let bundleID):
             guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return NSSound.beep() }
-            let request = history.beginLaunch(slot: slot, from: Self.focusedWindow())
+            let request = history.beginLaunch(slot: slot, from: Self.focusedTarget())
             NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { [weak self] _, error in
                 guard error != nil else { return }
                 Task { @MainActor in self?.history.launchFailed(request) }
@@ -118,26 +114,25 @@ final class PinService {
         case .nothing:
             return NSSound.beep()
         }
-        guard let destination = history.jump(slot: slot, to: target, from: Self.focusedWindow()) else { return }
+        guard let destination = history.jump(slot: slot, to: target, from: Self.focusedTarget()) else { return }
         focus(destination)
     }
 
     /// Raises `ref`'s window, or activates its app when the window is gone.
     private func focus(_ ref: PinTarget) {
-        if let window = store.allWindows(for: ref.pid).first(where: { $0.id == ref.windowID }) {
+        if let id = ref.windowID, let window = store.allWindows(for: ref.pid).first(where: { $0.id == id }) {
             WindowActions.focus(window, pid: ref.pid)
         } else if let app = NSRunningApplication(processIdentifier: ref.pid) {
             WindowActions.activate(store.appSnapshot(app, onscreen: OnscreenWindows.current()))
         }
     }
 
-    /// The frontmost app's focused window.
-    private static func focusedWindow() -> PinTarget? {
+    private static func focusedTarget() -> PinTarget? {
         guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
         let pid = app.processIdentifier
         let element = AXUIElementCreateApplication(pid)
-        guard let window: AXUIElement = element.attribute(kAXFocusedWindowAttribute), let id = window.windowID else { return nil }
-        return PinTarget(pid: pid, windowID: id)
+        let window: AXUIElement? = element.attribute(kAXFocusedWindowAttribute)
+        return PinTarget(pid: pid, windowID: window?.windowID)
     }
 
     private static func pinned(_ c: PinCandidate, name: String) -> PinnedWindow {

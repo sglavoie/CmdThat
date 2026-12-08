@@ -142,14 +142,18 @@ public enum PinResolution: Equatable, Sendable {
     }
 }
 
-/// One window, by app and window ID.
+/// A window to focus, or just its app when there is no window.
 public struct PinTarget: Equatable, Sendable {
     public var pid: Int32
-    public var windowID: UInt32
+    public var windowID: UInt32?
 
-    public init(pid: Int32, windowID: UInt32) {
+    public init(pid: Int32, windowID: UInt32?) {
         self.pid = pid
         self.windowID = windowID
+    }
+
+    fileprivate func matchesFocus(_ focused: PinTarget?) -> Bool {
+        pid == focused?.pid && (windowID == nil || windowID == focused?.windowID)
     }
 }
 
@@ -187,11 +191,13 @@ public struct PinHistory: Equatable, Sendable {
 
     /// Returns the window to focus, or nil when focus should stay where it is.
     public mutating func jump(slot: Int, to target: PinTarget, from focused: PinTarget?) -> PinTarget? {
-        if focused == target {
+        if target.matchesFocus(focused) {
             defer { self = PinHistory() }
-            guard lastSlot == slot, pendingLaunch != nil || lastTarget == target else { return nil }
+            guard lastSlot == slot, pendingLaunch != nil || lastTarget?.matchesFocus(focused) == true else { return nil }
             return origin
         }
+        // A launching app may still be in the background with no windows. Keep its original return point.
+        if target.windowID == nil, isLaunching(slot: slot) { return target }
         pendingLaunch = nil
         lastSlot = slot
         lastTarget = target

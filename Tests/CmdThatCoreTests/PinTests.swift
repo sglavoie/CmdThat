@@ -149,6 +149,15 @@ private func step(_ h: inout PinHistory, _ slot: Int, _ target: PinTarget, _ foc
         #expect(step(&h, 1, editor, browser) == editor) // and there again
     }
 
+    @Test(arguments: [nil, UInt32(99)]) func samePinReturnsFromAWindowlessApp(focusedWindowID: UInt32?) {
+        var history = PinHistory()
+        let finder = PinTarget(pid: 40, windowID: nil)
+        let focused = PinTarget(pid: finder.pid, windowID: focusedWindowID)
+        #expect(step(&history, 1, finder, editor) == finder)
+        #expect(step(&history, 1, finder, focused) == editor)
+        #expect(step(&history, 1, finder, editor) == finder)
+    }
+
     @Test func samePinReturnsAfterLaunchingItsApp() {
         var history = PinHistory()
         history.beginLaunch(slot: 1, from: browser)
@@ -156,13 +165,21 @@ private func step(_ h: inout PinHistory, _ slot: Int, _ target: PinTarget, _ foc
         #expect(step(&history, 1, editor, browser) == editor)
     }
 
-    @Test func reassigningALaunchingSlotDiscardsItsOrigin() {
+    @Test func windowlessLaunchRetryPreservesTheOriginalWindow() {
+        var history = PinHistory()
+        let launching = PinTarget(pid: editor.pid, windowID: nil)
+        history.beginLaunch(slot: 1, from: browser)
+        #expect(step(&history, 1, launching, terminal) == launching)
+        #expect(step(&history, 1, editor, editor) == browser)
+    }
+
+    @Test func reassigningALaunchingSlotDiscardsItsOrigin() throws {
         var history = PinHistory()
         var board = PinBoard()
-        board.toggle(1, window: pin(editor.windowID, pid: editor.pid))
+        board.toggle(1, window: pin(try #require(editor.windowID), pid: editor.pid))
         history.beginLaunch(slot: 1, from: browser)
         var edited = board
-        edited.toggle(1, window: pin(terminal.windowID, pid: terminal.pid))
+        edited.toggle(1, window: pin(try #require(terminal.windowID), pid: terminal.pid))
         history.pinsEdited(from: board, to: edited)
         #expect(step(&history, 1, terminal, terminal) == nil)
     }
