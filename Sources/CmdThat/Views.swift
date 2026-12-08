@@ -529,15 +529,17 @@ struct OverviewView: View {
         let rows = stride(from: 0, to: state.cards.count, by: state.columns).map {
             Array(state.cards.indices[$0..<min($0 + state.columns, state.cards.count)])
         }
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 0) {
             ForEach(rows, id: \.first) { row in
                 HStack(alignment: .top, spacing: 10) {
                     ForEach(row, id: \.self) { card(state.cards[$0], selected: $0 == state.selected) }
                 }
+                // Keep the gap above each row hoverable only as far as its last card.
+                .padding(.top, row.first == 0 ? 0 : 10)
+                .pointerRegion(.group)
             }
         }
         .opacity(state.quitApp ? 0.45 : 1)
-        .pointerRegion(.group)
     }
 
     private func card(_ card: OverviewViewState.Card, selected: Bool) -> some View {
