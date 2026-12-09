@@ -11,6 +11,7 @@ public enum KeyCode {
     public static let j: UInt16 = 38
     public static let k: UInt16 = 40
     public static let l: UInt16 = 37
+    public static let d: UInt16 = 2
     public static let m: UInt16 = 46
     public static let w: UInt16 = 13
     public static let q: UInt16 = 12
@@ -30,7 +31,7 @@ public enum SessionKey: Equatable, Sendable {
     case grave(reverse: Bool)
     case left, right, up, down
     case escape
-    /// A lowercase ASCII letter, as the current layout types it; uppercase only for the
+    /// A lowercase ASCII letter; uppercase only for the
     /// shifted letters that mean something of their own (⇧T: next tile layout).
     case letter(Character)
     /// A digit-row key, 1–9, by position: pins the selected window to that slot.
@@ -75,6 +76,7 @@ public enum KeyMapper {
         case KeyCode.right: return .right
         case KeyCode.up: return .up
         case KeyCode.down: return .down
+        case KeyCode.d: return .letter("d")
         default: break
         }
         if isGrave(keyCode: keyCode, characters: characters) { return .grave(reverse: shift) }

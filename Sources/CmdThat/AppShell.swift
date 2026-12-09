@@ -215,6 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let tapState = TapState()
     private var controller: SessionController!
     private var pins: PinService!
+    private var removed: RemovedService!
     private var tap: EventTap!
     private var statusItem: StatusItemController!
     private let permissions = PermissionsModel()
@@ -227,9 +228,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.25)
 
         appLog.notice("launched: accessibility=\(Permissions.accessibility) screenRecording=\(Permissions.screenRecording)")
-        // The self-test starts with no pins and saves none: the user's must not move or answer its keys.
-        pins = PinService(store: store, tapState: tapState, persists: !CommandLine.arguments.contains("--selftest-switcher"))
+        // The self-test keeps its own pins and removals in memory.
+        let persists = !CommandLine.arguments.contains("--selftest-switcher")
+        pins = PinService(store: store, tapState: tapState, persists: persists)
+        removed = RemovedService(persists: persists)
         controller = SessionController(store: store, pins: pins, thumbnails: thumbnails, tapState: tapState)
+        let refreshSession = store.onChange
+        store.onChange = { [weak self] in
+            if let self { removed.prune(using: store) }
+            refreshSession?()
+        }
         tap = EventTap(state: tapState) { [weak self] event in
             DispatchQueue.main.async { self?.controller.handle(event) }
         }

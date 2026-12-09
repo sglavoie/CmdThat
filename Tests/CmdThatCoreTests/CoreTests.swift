@@ -27,6 +27,10 @@ import Testing
         #expect(KeyMapper.map(keyCode: 99, shift: false, characters: nil) == .other)
     }
 
+    @Test func dUsesPhysicalPosition() {
+        #expect(KeyMapper.map(keyCode: KeyCode.d, shift: false, characters: "e") == .letter("d"))
+    }
+
     @Test func dvorakPunctuationDoesNotTriggerQuitOrClose() {
         #expect(KeyMapper.map(keyCode: KeyCode.q, shift: false, characters: "'") == .other)
         #expect(KeyMapper.map(keyCode: KeyCode.w, shift: false, characters: ",") == .other)
