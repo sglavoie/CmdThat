@@ -228,16 +228,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.25)
 
         appLog.notice("launched: accessibility=\(Permissions.accessibility) screenRecording=\(Permissions.screenRecording)")
-        // The self-test keeps its own pins and removals in memory.
-        let persists = !CommandLine.arguments.contains("--selftest-switcher")
+        // Scripted runs start from an empty board and removal list.
+        let persists = !CommandLine.arguments.contains("--selftest-switcher") && !CommandLine.arguments.contains("--preview")
         pins = PinService(store: store, tapState: tapState, persists: persists)
         removed = RemovedService(persists: persists)
-        controller = SessionController(store: store, pins: pins, thumbnails: thumbnails, tapState: tapState)
-        let refreshSession = store.onChange
-        store.onChange = { [weak self] in
-            if let self { removed.prune(using: store) }
-            refreshSession?()
-        }
+        controller = SessionController(store: store, pins: pins, removed: removed, thumbnails: thumbnails, tapState: tapState,
+                                       switcherPanel: HUDPanel(rootView: SwitcherView(state: SwitcherViewState())))
         tap = EventTap(state: tapState) { [weak self] event in
             DispatchQueue.main.async { self?.controller.handle(event) }
         }

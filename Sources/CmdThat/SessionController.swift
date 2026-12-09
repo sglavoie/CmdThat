@@ -9,9 +9,10 @@ private let log = Logger(subsystem: "com.sglavoie.cmdthat", category: "session")
 final class SessionController {
     private let store: WindowStore
     private let pins: PinService
+    private let removed: RemovedService
     private let thumbnails: ThumbnailService
     private let tapState: TapState
-    private let switcherPanel = HUDPanel(rootView: SwitcherView(state: SwitcherViewState()))
+    private let switcherPanel: HUDPanel<SwitcherView>?
     private let overviewPanel = HUDPanel(rootView: OverviewView(state: OverviewViewState()))
     private var session: Session = .idle
     private var showWork: DispatchWorkItem?
@@ -21,15 +22,18 @@ final class SessionController {
 
     private func mayAct(on pid: pid_t) -> Bool { onlyActOn.map { $0 == pid } ?? true }
 
-    init(store: WindowStore, pins: PinService, thumbnails: ThumbnailService, tapState: TapState) {
+    init(store: WindowStore, pins: PinService, removed: RemovedService, thumbnails: ThumbnailService, tapState: TapState,
+         switcherPanel: HUDPanel<SwitcherView>?) {
         self.store = store
         self.pins = pins
+        self.removed = removed
         self.thumbnails = thumbnails
         self.tapState = tapState
+        self.switcherPanel = switcherPanel
         store.onChange = { [weak self] in self?.storeChanged() }
-        switcherPanel.onPointer = { [weak self] in self?.pointer($0) }
+        switcherPanel?.onPointer = { [weak self] in self?.pointer($0) }
         overviewPanel.onPointer = { [weak self] in self?.pointer($0) }
-        switcherPanel.onScroll = { [weak self] in self?.scroll($0) }
+        switcherPanel?.onScroll = { [weak self] in self?.scroll($0) }
         overviewPanel.onScroll = { [weak self] in self?.scroll($0) }
     }
 
@@ -66,17 +70,22 @@ final class SessionController {
 
     private func openSwitcher(reverse: Bool, token: SessionWord) {
         let onscreen = OnscreenWindows.current()
-        let apps = store.snapshot(onscreen: onscreen)
+        openSwitcher(reverse: reverse, token: token, apps: store.snapshot(onscreen: onscreen), screen: targetScreen(onscreen))
+    }
+
+    func openSwitcher(reverse: Bool, token: SessionWord, apps: [AppSnapshot], screen: NSScreen) {
         log.notice("switcher open: \(apps.count) apps, \(apps.map(\.windows.count).reduce(0, +)) windows")
-        guard let machine = SwitcherMachine(windowCounts: apps.map(\.windows.count), reverse: reverse) else {
+        let front = NSWorkspace.shared.frontmostApplication
+        pins.reconcile(apps)
+        guard let opened = SwitcherSession(
+            token: token, apps: apps, screen: screen, pins: pins.board, removed: removed.items,
+            reverse: reverse, frontmostPID: front?.processIdentifier, allWindows: store.allWindows(for:)
+        ) else {
             tapState.end(token)
             return
         }
-        let screen = targetScreen(onscreen)
-        let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
-        log.notice("switcher screen: \(screen.localizedName, privacy: .public) \(NSStringFromRect(screen.frame), privacy: .public) front=\(front, privacy: .public)")
-        pins.reconcile(apps)
-        session = .switcher(SwitcherSession(token: token, machine: machine, apps: apps, screen: screen, pins: pins.board))
+        log.notice("switcher screen: \(screen.localizedName, privacy: .public) \(NSStringFromRect(screen.frame), privacy: .public) front=\(front?.localizedName ?? "?", privacy: .public)")
+        session = .switcher(opened)
         store.refreshAll() // live-updates window lists while the switcher is open
         // A quick alt+tab switches without the panel ever appearing.
         let work = DispatchWorkItem { [weak self] in self?.showSwitcher() }
@@ -94,49 +103,61 @@ final class SessionController {
     }
 
     private func renderSwitcher(_ s: SwitcherSession) {
-        // The panel fills the screen; the tiles may use most of its width.
+        guard let switcherPanel else { return }
         let width = s.screen.frame.width * 0.92 - 28
         let minTile: CGFloat = 56
-        let visible = GridNavigation.visibleRange(count: s.apps.count, selected: s.machine.appIndex, maxVisible: max(1, Int(width / minTile)))
-        let tile = max(minTile, min(150, width / CGFloat(visible.count) - 4)).rounded(.down)
+        let capacity = max(1, Int(width / minTile))
+        // Size from the unsplit snapshot so moving an app between rows leaves both rows anchored.
+        let tile = max(minTile, min(150, width / CGFloat(min(s.apps.count, capacity)) - 4)).rounded(.down)
 
         var state = SwitcherViewState()
         state.tileWidth = tile
-        state.apps = s.apps[visible].map {
-            .init(id: $0.pid, name: $0.name, icon: $0.icon, windowCount: $0.windows.count, isHidden: $0.isHidden)
-        }
-        let app = s.apps[s.machine.appIndex]
+        state.activeRow = s.activeRow
+        let app = s.selectedApp
         state.selectedApp = s.machine.hasSelection ? app.pid : nil
         state.listedApp = app.pid
         state.quitApps = s.marks.quitApps
         state.marks = s.marks.windows
-        for a in s.apps[visible] {
-            if let n = a.windows.compactMap({ s.pins.slot(of: $0.id, pid: a.pid) }).min() { state.appPins[a.pid] = n }
-        }
         for w in app.windows {
             if let n = s.pins.slot(of: w.id, pid: app.pid) { state.pins[w.id] = n }
         }
         let tiled = s.tiledWindows
-        for (n, t) in tiled.enumerated() {
-            state.tiles[t.window.id] = n + 1
-            if state.appTiles[t.app.pid] == nil { state.appTiles[t.app.pid] = n + 1 }
-        }
+        let tileNumbers = Dictionary(uniqueKeysWithValues: tiled.enumerated().map { ($0.element.window.id, $0.offset + 1) })
+        state.tiles = tileNumbers
         if let layout = s.marks.tiles.layout(forCount: tiled.count) {
             state.tilePreview = tilePreview(layout, icons: tiled.map(\.app.icon), screen: s.screen)
         }
+        func visibleApps(in row: SwitcherRow) -> [SwitcherViewState.App] {
+            let apps = s.apps(in: row)
+            guard !apps.isEmpty else { return [] }
+            let selected = row == s.activeRow ? s.machine.appIndex : 0
+            let visible = GridNavigation.visibleRange(count: apps.count, selected: selected, maxVisible: capacity)
+            return apps[visible].map { app in
+                .init(id: app.pid, name: app.name, icon: app.icon, windowCount: app.windows.count, isHidden: app.isHidden,
+                      pin: app.windows.compactMap { s.pins.slot(of: $0.id, pid: app.pid) }.min(),
+                      tile: app.windows.compactMap { tileNumbers[$0.id] }.min())
+            }
+        }
+        state.apps = visibleApps(in: .top)
+        state.removedApps = visibleApps(in: .bottom)
+
         // The selected app's windows are always listed; one is highlighted once the list is entered.
         if !app.windows.isEmpty {
-            // The list keeps its place while nothing is selected, so the rows stay under the pointer.
-            var selectedWindow: Int?
+            var selectedWindow = 0
             if case .window(_, let w, _) = s.machine.selection { selectedWindow = w }
-            let layout = switcherListLayout(rowCount: app.windows.count, tileWidth: tile, screen: s.screen, roomForTiles: state.tilePreview != nil)
+            let layout = switcherListLayout(rowCount: app.windows.count, tileWidth: tile, screen: s.screen,
+                                            hasBottomRow: !state.removedApps.isEmpty, roomForTiles: state.tilePreview != nil)
             state.listFontSize = layout.fontSize
             state.listWidth = layout.width
-            let range = GridNavigation.visibleRange(count: app.windows.count, selected: selectedWindow ?? 0, maxVisible: layout.maxVisibleRows)
-            state.windows = app.windows[range].map { .init(id: $0.id, title: $0.title, isMinimized: $0.isMinimized) }
+            let range = GridNavigation.visibleRange(count: app.windows.count, selected: selectedWindow, maxVisible: layout.maxVisibleRows)
+            let windows = app.windows[range].map { SwitcherViewState.Window(id: $0.id, title: $0.title, isMinimized: $0.isMinimized) }
+            let opensUp = s.activeRow == .bottom
+            let before = range.lowerBound
+            let after = app.windows.count - range.upperBound
+            state.windows = opensUp ? windows.reversed() : windows
             state.selectedWindow = s.selectedWindow?.id
-            state.hiddenAbove = range.lowerBound
-            state.hiddenBelow = app.windows.count - range.upperBound
+            state.hiddenAbove = opensUp ? after : before
+            state.hiddenBelow = opensUp ? before : after
             state.expandedAppName = app.name
         }
         state.rowTop = switcherRowTop(tileWidth: tile, screen: s.screen)
@@ -207,12 +228,13 @@ final class SessionController {
             var response = s.machine.handle(key)
             // With nothing selected (the pointer on the backdrop), only ⇧T, which needs no target, acts.
             let targeted = s.machine.hasSelection || key == .letter("T")
-            if targeted, case .digit(let n) = key, let window = s.selectedWindow ?? s.appFrontWindow {
+            if key == .letter("d") {
+                response = s.toggleRemoval()
+            } else if targeted, case .digit(let n) = key, let window = s.selectedWindow ?? s.appFrontWindow {
                 // On the app row, a digit pins the app's front window, as T tags it.
-                if s.pins.toggle(n, window: Self.pinned(window, of: s.apps[s.machine.appIndex])) { response = .changed }
-            }
-            if targeted, key.isLetter {
-                let app = s.apps[s.machine.appIndex]
+                if s.pins.toggle(n, window: Self.pinned(window, of: s.selectedApp)) { response = .changed }
+            } else if targeted, key.isLetter {
+                let app = s.selectedApp
                 let target = s.selectedWindow.map { SwitcherMarks.Target(id: $0.id, isMinimized: $0.isMinimized) }
                 // T on the app row tags the app's front window.
                 let front = s.appFrontWindow.map { SwitcherMarks.Target(id: $0.id, isMinimized: $0.isMinimized) }
@@ -260,12 +282,12 @@ final class SessionController {
             case .backdrop:
                 target = nil
             case .item(.app(let pid)):
-                guard let i = s.apps.firstIndex(where: { $0.pid == pid }) else { return }
-                target = .app(i)
+                guard let i = s.apps(in: s.activeRow).firstIndex(where: { $0.pid == pid }) else { return }
+                target = .app(i, row: s.activeRow)
             case .item(.window(let id)):
                 let i = s.machine.appIndex
-                guard let w = s.apps[i].windows.firstIndex(where: { $0.id == id }) else { return }
-                target = .window(app: i, window: w)
+                guard let w = s.selectedApp.windows.firstIndex(where: { $0.id == id }) else { return }
+                target = .window(app: i, window: w, row: s.activeRow)
             }
             guard s.machine.point(at: target) == .changed else { return }
             log.debug("switcher pointer -> \(String(describing: s.machine.selection), privacy: .public) selected=\(s.machine.hasSelection)")
@@ -309,6 +331,7 @@ final class SessionController {
             break
         case .switcher(let s):
             pins.replace(with: s.pins)
+            removed.replace(with: s.removed)
             applyMarks(s)
             let tiled = s.tiledWindows.filter { mayAct(on: $0.app.pid) }
             if let layout = s.marks.tiles.layout(forCount: tiled.count) {
@@ -320,7 +343,8 @@ final class SessionController {
                 tile(tiled.map { ($0.window, $0.app.pid) }, layout: layout, on: s.screen, focus: focus)
                 return
             }
-            let app = s.apps[s.machine.appIndex]
+            let app = s.selectedApp
+            if !s.shown && (s.activeRow == .bottom || app.pid == NSWorkspace.shared.frontmostApplication?.processIdentifier) { return }
             // Released with the pointer on the backdrop: the marks apply, focus stays where it was.
             guard s.machine.hasSelection, mayAct(on: app.pid), s.marks.shouldSwitch(pid: app.pid, window: s.selectedWindow?.id) else { return }
             if let window = s.selectedWindow {
@@ -374,7 +398,7 @@ final class SessionController {
         showWork = nil
         if let token = currentToken { tapState.end(token) }
         session = .idle
-        switcherPanel.orderOut(nil)
+        switcherPanel?.orderOut(nil)
         overviewPanel.orderOut(nil)
     }
 
@@ -397,6 +421,18 @@ final class SessionController {
     /// Presses `keys` in the open preview session.
     func previewKeys(_ keys: [SessionKey]) { keys.forEach(handleKey) }
 
+    /// Use the same app for each removal preview, even when the initial selection is windowless.
+    func previewSelectRemovableApp() -> Bool {
+        guard case .switcher(var s) = session else { return false }
+        let apps = s.apps(in: .top)
+        guard let index = apps.firstIndex(where: { $0.bundleID != nil && $0.windows.count > 1 })
+            ?? apps.firstIndex(where: { $0.bundleID != nil && !$0.windows.isEmpty }) else { return false }
+        _ = s.machine.point(at: .app(index))
+        session = .switcher(s)
+        renderSwitcher(s)
+        return true
+    }
+
     /// Closes the preview session without committing it.
     func previewClose() { end() }
 
@@ -407,9 +443,12 @@ final class SessionController {
     }
 
     private func storeChanged() {
+        removed.prune(using: store)
         guard case .switcher(var s) = session else { return }
-        let onscreen = OnscreenWindows.current()
-        s.refreshWindows { store.windows(for: $0.pid, appIsHidden: $0.isHidden, onscreen: onscreen) }
+        let apps = store.snapshot(onscreen: OnscreenWindows.current())
+        guard !apps.isEmpty else { return end() }
+        s.removed.prune(using: store)
+        s.refreshApps(apps, allWindows: store.allWindows(for:))
         session = .switcher(s)
         if s.shown { renderSwitcher(s) }
     }

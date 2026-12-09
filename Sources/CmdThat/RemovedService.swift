@@ -50,9 +50,16 @@ final class RemovedService {
     }
 
     func prune(using store: WindowStore) {
-        let liveIDs = items.windows.compactMap { id, window in
+        items.prune(using: store)
+    }
+}
+
+extension RemovedItems {
+    @MainActor
+    mutating func prune(using store: WindowStore) {
+        let liveIDs = windows.compactMap { id, window in
             store.allWindows(for: window.pid).contains { $0.id == id } ? id : nil
         }
-        items.pruneWindows(keeping: Set(liveIDs))
+        pruneWindows(keeping: Set(liveIDs))
     }
 }

@@ -11,6 +11,8 @@ struct SwitcherViewState {
         let icon: NSImage
         let windowCount: Int
         let isHidden: Bool
+        var pin: Int?
+        var tile: Int?
     }
 
     struct Window: Identifiable {
@@ -20,6 +22,8 @@ struct SwitcherViewState {
     }
 
     var apps: [App] = []
+    var removedApps: [App] = []
+    var activeRow: SwitcherRow = .top
     /// The selected app; nil when the pointer rests on the backdrop and nothing is selected.
     var selectedApp: pid_t?
     /// The app whose windows are listed: the selected one, or the last one selected.
@@ -30,12 +34,8 @@ struct SwitcherViewState {
     var marks: [CGWindowID: WindowMark] = [:]
     /// Windows tagged to tile (T), by window ID: their place in the layout, from 1.
     var tiles: [CGWindowID: Int] = [:]
-    /// The lowest tile number among each app's tagged windows, for the app row.
-    var appTiles: [pid_t: Int] = [:]
     /// Pinned windows of the selected app, by window ID: their slot (1–9).
     var pins: [CGWindowID: Int] = [:]
-    /// The lowest slot pinned to each app's windows, for the app row.
-    var appPins: [pid_t: Int] = [:]
     var tilePreview: TilePreview?
     var tileWidth: CGFloat = 100
     /// The selected app's windows (a visible slice of them); nil when it has none.
@@ -54,41 +54,72 @@ struct SwitcherViewState {
 
 struct SwitcherView: View {
     static let rowToListSpacing: CGFloat = 10
+    static let bottomInset: CGFloat = 32
+    static let labelSpacing: CGFloat = 4
     var state: SwitcherViewState
 
     var body: some View {
-        // The tile row sits in the top quarter of the screen, so the list below it has room
-        // to grow: its font is as large as lets every window fit (see SwitcherListLayout).
-        VStack(spacing: Self.rowToListSpacing) {
+        let topActive = state.activeRow == .top
+        ZStack {
             VStack(spacing: 0) {
-                HStack(spacing: 4) {
-                    ForEach(state.apps) { tile($0) }
-                }
-                .fixedSize()
-                .pointerRegion(.group)
-                if let windows = state.windows {
-                    windowList(windows)
-                        .fixedSize()
-                        .padding(.top, Self.rowToListSpacing)
-                        .pointerRegion(.group)
+                appRow(state.apps, active: topActive)
+                if topActive {
+                    activeList.padding(.top, Self.rowToListSpacing).pointerRegion(.group)
+                } else if let preview = state.tilePreview {
+                    TilePreviewView(preview: preview).fixedSize().padding(.top, Self.rowToListSpacing)
                 }
             }
-            if let preview = state.tilePreview {
-                TilePreviewView(preview: preview).fixedSize()
+            .padding(.top, state.rowTop)
+            .frame(maxHeight: .infinity, alignment: .top)
+
+            VStack(spacing: 0) {
+                if !topActive {
+                    activeList.padding(.bottom, Self.rowToListSpacing).pointerRegion(.group)
+                } else if let preview = state.tilePreview {
+                    TilePreviewView(preview: preview).fixedSize().padding(.bottom, Self.rowToListSpacing)
+                }
+                if !state.removedApps.isEmpty {
+                    appRow(state.removedApps, active: !topActive)
+                        .opacity(topActive ? 0.42 : 1)
+                    Text("Removed from ⌥⇥ · D restores")
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(.top, Self.labelSpacing)
+                        .padding(.bottom, Self.rowToListSpacing)
+                }
+                Text("M minimize   W close   T tile   1–9 pin   Q quit app   D remove"
+                     + (state.removedApps.isEmpty ? "" : "   ` removed")
+                     + "   esc cancel   release ⌥ to apply")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
             }
-            Text("M minimize   W close   T tile   1–9 pin   Q quit app   esc cancel   release ⌥ to apply")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+            .padding(.bottom, Self.bottomInset)
+            .frame(maxHeight: .infinity, alignment: .bottom)
         }
-        .padding(.top, state.rowTop)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func appRow(_ apps: [SwitcherViewState.App], active: Bool) -> some View {
+        HStack(spacing: 4) {
+            ForEach(apps) { app in
+                if active {
+                    tile(app, selected: app.id == state.selectedApp).pointerRegion(.item(.app(app.id)))
+                } else {
+                    tile(app, selected: false)
+                }
+            }
+        }
+        .fixedSize()
+        .pointerRegion(.group)
+    }
+
+    @ViewBuilder private var activeList: some View {
+        if let windows = state.windows { windowList(windows).fixedSize() }
     }
 
     /// The ratio of the list's dimensions to its 13pt base design.
     private var s: CGFloat { state.listFontSize / SwitcherListLayout.minFont }
 
-    private func tile(_ app: SwitcherViewState.App) -> some View {
-        let selected = app.id == state.selectedApp
+    private func tile(_ app: SwitcherViewState.App, selected: Bool) -> some View {
         let quitting = state.quitApps.contains(app.id)
         let icon = state.tileWidth * 0.62
         return VStack(spacing: 4) {
@@ -104,14 +135,14 @@ struct SwitcherView: View {
                     }
                 }
                 .overlay(alignment: .bottomLeading) {
-                    if let n = state.appTiles[app.id], !quitting {
+                    if let n = app.tile, !quitting {
                         Image(systemName: "\(n).circle.fill")
                             .font(.system(size: max(14, icon * 0.28), weight: .semibold))
                             .foregroundStyle(.white, .teal)
                     }
                 }
                 .overlay(alignment: .topLeading) {
-                    if let n = state.appPins[app.id] {
+                    if let n = app.pin {
                         Image(systemName: "\(n).circle.fill")
                             .font(.system(size: max(14, icon * 0.28), weight: .semibold))
                             .foregroundStyle(.white, PinBadge.color)
@@ -135,17 +166,11 @@ struct SwitcherView: View {
         .frame(width: state.tileWidth - 12)
         .padding(6)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(selected ? Color.white.opacity(0.18) : .clear))
-        .pointerRegion(.item(.app(app.id)))
     }
 
     private func windowList(_ windows: [SwitcherViewState.Window]) -> some View {
-        let quitting = state.quitApps.contains(state.listedApp ?? -1)
         return VStack(alignment: .leading, spacing: 2) {
-            Text(quitting ? "\(state.expandedAppName) — quits on release" : state.expandedAppName)
-                .font(.system(size: 11 * s, weight: .semibold))
-                .foregroundStyle(quitting ? Color.red : .secondary)
-                .padding(.horizontal, 8 * s)
-                .padding(.bottom, 2 * s)
+            listHeader
             if state.hiddenAbove > 0 { more(state.hiddenAbove) }
             ForEach(windows) { w in
                 let selected = w.id == state.selectedWindow
@@ -179,6 +204,15 @@ struct SwitcherView: View {
             if state.hiddenBelow > 0 { more(state.hiddenBelow) }
         }
         .frame(width: state.listWidth)
+    }
+
+    private var listHeader: some View {
+        let quitting = state.quitApps.contains(state.listedApp ?? -1)
+        return Text(quitting ? "\(state.expandedAppName) — quits on release" : state.expandedAppName)
+            .font(.system(size: 11 * s, weight: .semibold))
+            .foregroundStyle(quitting ? Color.red : .secondary)
+            .padding(.horizontal, 8 * s)
+            .padding(.bottom, 2 * s)
     }
 
     private func markBadge(_ mark: WindowMark) -> some View {

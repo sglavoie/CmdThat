@@ -12,11 +12,16 @@ extension SessionController {
         max(14, (screen.frame.height / 8 - switcherTileHeight(tileWidth) / 2).rounded(.down))
     }
 
-    /// The list's font, width and row count for the room between the tile row and the screen's bottom.
-    func switcherListLayout(rowCount: Int, tileWidth: CGFloat, screen: NSScreen, roomForTiles: Bool) -> SwitcherListLayout {
-        let listTop = switcherRowTop(tileWidth: tileWidth, screen: screen) + switcherTileHeight(tileWidth) + SwitcherView.rowToListSpacing
-        var bottomMargin: CGFloat = 32 + SwitcherView.rowToListSpacing + (11 * Self.lineHeight).rounded(.up) // + the key hint
-        if roomForTiles { bottomMargin += Self.tilePreviewHeight + SwitcherView.rowToListSpacing }
+    /// Both lists use the same space between the app rows, the bottom hint and any tile preview.
+    func switcherListLayout(rowCount: Int, tileWidth: CGFloat, screen: NSScreen,
+                            hasBottomRow: Bool, roomForTiles: Bool) -> SwitcherListLayout {
+        let spacing = SwitcherView.rowToListSpacing
+        let tileHeight = switcherTileHeight(tileWidth)
+        let hintHeight = (11 * Self.lineHeight).rounded(.up)
+        let listTop = switcherRowTop(tileWidth: tileWidth, screen: screen) + tileHeight + spacing
+        var bottomMargin = SwitcherView.bottomInset + hintHeight + spacing
+        if hasBottomRow { bottomMargin += tileHeight + hintHeight + SwitcherView.labelSpacing + spacing }
+        if roomForTiles { bottomMargin += Self.tilePreviewHeight + spacing }
         return SwitcherListLayout(
             rowCount: rowCount,
             availableHeight: screen.frame.height - listTop - bottomMargin,
