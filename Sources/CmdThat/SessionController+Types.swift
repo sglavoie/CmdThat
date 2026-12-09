@@ -14,7 +14,7 @@ extension SessionController {
 
         /// The highlighted window, once the list is entered; nil while the pointer rests on the backdrop.
         var selectedWindow: WindowSnapshot? {
-            guard machine.hasSelection, case .window(let i, let w) = machine.selection else { return nil }
+            guard machine.hasSelection, case .window(let i, let w, _) = machine.selection else { return nil }
             return apps[i].windows[w]
         }
 
@@ -22,7 +22,7 @@ extension SessionController {
             var selectedWindowIndex: Int?
             for i in apps.indices {
                 let windows = windowsForApp(apps[i])
-                if case .window(let app, let row) = machine.selection, app == i {
+                if case .window(let app, let row, _) = machine.selection, app == i {
                     let id = apps[i].windows[row].id
                     selectedWindowIndex = windows.firstIndex { $0.id == id }
                 }

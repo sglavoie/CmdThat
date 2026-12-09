@@ -62,7 +62,7 @@ enum Panels {
             let list = SwitcherListLayout(rowCount: appWindows.count, availableHeight: H - y - bottomMargin,
                                           maxWidth: (W * 0.8).rounded(.down), lineHeight: lh)
             var selectedIndex: Int?
-            if case .window(_, let w) = s.machine.selection { selectedIndex = w }
+            if case .window(_, let w, _) = s.machine.selection { selectedIndex = w }
             let range = GridNavigation.visibleRange(count: appWindows.count, selected: selectedIndex ?? 0, maxVisible: list.maxVisibleRows)
             let (drawn, height) = windowList(
                 Array(appWindows[range]), appName: app.name, quitting: s.marks.quitApps.contains(app.pid),

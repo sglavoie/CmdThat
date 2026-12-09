@@ -5,33 +5,51 @@ public enum SessionResponse: Equatable, Sendable {
     case cancel
 }
 
+public enum SwitcherRow: Equatable, Sendable {
+    case top
+    case bottom
+
+    fileprivate var opposite: Self { self == .top ? .bottom : .top }
+}
+
 public enum SwitcherSelection: Equatable, Sendable {
-    case app(Int)
-    case window(app: Int, window: Int)
+    case app(Int, row: SwitcherRow = .top)
+    case window(app: Int, window: Int, row: SwitcherRow = .top)
 
     public var appIndex: Int {
         switch self {
-        case .app(let i): return i
-        case .window(let i, _): return i
+        case .app(let i, _), .window(let i, _, _): return i
+        }
+    }
+
+    public var row: SwitcherRow {
+        switch self {
+        case .app(_, let row), .window(_, _, let row): return row
         }
     }
 }
 
-/// The alt+tab two-level switcher: a row of apps, with a drill-down into one app's windows.
+/// The alt+tab switcher: rows of apps, with a drill-down into one app's windows.
 public struct SwitcherMachine: Equatable, Sendable {
+    /// Window counts for the top row.
     public private(set) var windowCounts: [Int]
+    public private(set) var bottomWindowCounts: [Int]
     public private(set) var selection: SwitcherSelection
     /// False while the mouse pointer rests on the backdrop, off every app and window: releasing alt
     /// then switches nowhere. `selection` keeps the last item, where the keyboard resumes.
     public private(set) var hasSelection = true
 
-    /// Starts a session. The previous app (index 1) is selected, or the last app when reversed.
-    /// Returns nil when there are no apps.
-    public init?(windowCounts: [Int], reverse: Bool = false) {
-        guard !windowCounts.isEmpty else { return nil }
+    /// Starts on the previous app or the last app when reversed. If the frontmost app was removed,
+    /// the previous app is first in the top row. Returns nil when both rows are empty.
+    public init?(windowCounts: [Int], bottomWindowCounts: [Int] = [], reverse: Bool = false,
+                 frontmostInTopRow: Bool = true) {
+        let row: SwitcherRow = windowCounts.isEmpty ? .bottom : .top
+        let count = row == .top ? windowCounts.count : bottomWindowCounts.count
+        guard count > 0 else { return nil }
         self.windowCounts = windowCounts
-        let n = windowCounts.count
-        selection = .app(n == 1 ? 0 : (reverse ? n - 1 : 1))
+        self.bottomWindowCounts = bottomWindowCounts
+        let index = row == .top && !frontmostInTopRow ? 0 : (reverse ? count - 1 : min(1, count - 1))
+        selection = .app(index, row: row)
     }
 
     public var appIndex: Int { selection.appIndex }
@@ -42,7 +60,10 @@ public struct SwitcherMachine: Equatable, Sendable {
     }
 
     public mutating func handle(_ key: SessionKey) -> SessionResponse {
+        if case .grave = key, windowCounts.isEmpty || bottomWindowCounts.isEmpty { return .unchanged }
         let old = self
+        let row = selection.row
+        let counts = counts(in: row)
         if !hasSelection, key.isNavigation {
             // Moving resumes from the last item, as if it had stayed selected.
             hasSelection = true
@@ -51,35 +72,28 @@ public struct SwitcherMachine: Equatable, Sendable {
         case .escape:
             return .cancel
         case .tab(let reverse):
-            selection = .app(step(reverse ? -1 : 1))
+            selection = .app(step(reverse ? -1 : 1, count: counts.count), row: row)
         case .left, .right:
-            let next = step(key == .right ? 1 : -1)
-            if isExpanded, windowCounts[next] > 0 {
-                selection = .window(app: next, window: 0)
+            let next = step(key == .right ? 1 : -1, count: counts.count)
+            if isExpanded, counts[next] > 0 {
+                selection = .window(app: next, window: 0, row: row)
             } else {
-                selection = .app(next)
+                selection = .app(next, row: row)
             }
-        case .down:
-            switch selection {
-            case .app(let i):
-                if windowCounts[i] > 0 { selection = .window(app: i, window: 0) }
-            case .window(let i, let w):
-                if w + 1 < windowCounts[i] { selection = .window(app: i, window: w + 1) }
+        case .up, .down:
+            let awayFromRow: SessionKey = row == .top ? .down : .up
+            if key == awayFromRow {
+                switch selection {
+                case .app(let i, _):
+                    if counts[i] > 0 { selection = .window(app: i, window: 0, row: row) }
+                case .window(let i, let w, _):
+                    if w + 1 < counts[i] { selection = .window(app: i, window: w + 1, row: row) }
+                }
+            } else if case .window(let i, let w, _) = selection {
+                selection = w == 0 ? .app(i, row: row) : .window(app: i, window: w - 1, row: row)
             }
-        case .up:
-            if case .window(let i, let w) = selection {
-                selection = w == 0 ? .app(i) : .window(app: i, window: w - 1)
-            }
-        case .grave(let reverse):
-            // Steps through the selected app's windows, wrapping, like cmd+` does within an app.
-            let i = appIndex, n = windowCounts[i]
-            guard n > 0 else { break }
-            switch selection {
-            case .app:
-                selection = .window(app: i, window: reverse ? n - 1 : 0)
-            case .window(_, let w):
-                selection = .window(app: i, window: ((w + (reverse ? -1 : 1)) % n + n) % n)
-            }
+        case .grave:
+            selection = .app(0, row: row.opposite)
         case .letter, .digit, .other:
             break
         }
@@ -90,36 +104,41 @@ public struct SwitcherMachine: Equatable, Sendable {
     /// rests on the backdrop. A target that no longer exists is ignored.
     public mutating func point(at target: SwitcherSelection?) -> SessionResponse {
         let old = self
-        switch target {
-        case nil:
+        if let target {
+            let counts = counts(in: target.row)
+            guard counts.indices.contains(target.appIndex) else { return .unchanged }
+            if case .window(let i, let w, _) = target, w < 0 || w >= counts[i] { return .unchanged }
+            selection = target
+            hasSelection = true
+        } else {
             hasSelection = false
-        case .app(let i)?:
-            guard windowCounts.indices.contains(i) else { break }
-            selection = .app(i)
-            hasSelection = true
-        case .window(let i, let w)?:
-            guard windowCounts.indices.contains(i), (0..<windowCounts[i]).contains(w) else { break }
-            selection = .window(app: i, window: w)
-            hasSelection = true
         }
         return self == old ? .unchanged : .changed
     }
 
-    /// Follows the selected window to its new index, or clamps its old row if the window closed.
-    public mutating func updateWindowCounts(_ counts: [Int], selectedWindowIndex: Int? = nil) {
-        guard counts.count == windowCounts.count else { return }
-        windowCounts = counts
-        if case .window(let i, let w) = selection {
-            if counts[i] == 0 {
-                selection = .app(i)
-            } else {
-                selection = .window(app: i, window: min(max(0, selectedWindowIndex ?? w), counts[i] - 1))
-            }
+    /// Replaces both rows and clamps the selection, moving to the other row if needed.
+    /// A session needs at least one app, so an empty update is ignored.
+    public mutating func updateWindowCounts(_ topWindowCounts: [Int], bottomWindowCounts: [Int] = [],
+                                            selectedWindowIndex: Int? = nil) {
+        guard !topWindowCounts.isEmpty || !bottomWindowCounts.isEmpty else { return }
+        windowCounts = topWindowCounts
+        self.bottomWindowCounts = bottomWindowCounts
+        let row = counts(in: selection.row).isEmpty ? selection.row.opposite : selection.row
+        let rowCounts = counts(in: row)
+        let i = min(appIndex, rowCounts.count - 1)
+        if case .window(let oldApp, let w, let oldRow) = selection,
+           oldRow == row, oldApp == i, rowCounts[i] > 0 {
+            selection = .window(app: i, window: min(max(0, selectedWindowIndex ?? w), rowCounts[i] - 1), row: row)
+        } else {
+            selection = .app(i, row: row)
         }
     }
 
-    private func step(_ delta: Int) -> Int {
-        let n = windowCounts.count
-        return ((appIndex + delta) % n + n) % n
+    private func counts(in row: SwitcherRow) -> [Int] {
+        row == .top ? windowCounts : bottomWindowCounts
+    }
+
+    private func step(_ delta: Int, count: Int) -> Int {
+        (appIndex + delta + count) % count
     }
 }

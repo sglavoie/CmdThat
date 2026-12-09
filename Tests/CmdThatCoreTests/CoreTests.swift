@@ -65,9 +65,26 @@ import Testing
     }
 
     @Test func startsOnPreviousAppOrLastWhenReversed() {
-        #expect(SwitcherMachine(windowCounts: [1, 2, 3])!.selection == .app(1))
+        #expect(SwitcherMachine(windowCounts: [1, 2, 3], bottomWindowCounts: [1])!.selection == .app(1))
         #expect(SwitcherMachine(windowCounts: [1, 2, 3], reverse: true)!.selection == .app(2))
         #expect(SwitcherMachine(windowCounts: [1])!.selection == .app(0))
+    }
+
+    @Test func startsAtTheTopRowHeadWhenTheFrontmostAppWasRemoved() {
+        for reverse in [false, true] {
+            let m = SwitcherMachine(windowCounts: [1, 2, 3], bottomWindowCounts: [1],
+                                    reverse: reverse, frontmostInTopRow: false)!
+            #expect(m.selection == .app(0))
+        }
+    }
+
+    @Test func startsInTheBottomRowWhenEveryAppWasRemoved() {
+        let counts = [1, 2, 3]
+        let forward = SwitcherMachine(windowCounts: [], bottomWindowCounts: counts, frontmostInTopRow: false)!
+        let reverse = SwitcherMachine(windowCounts: [], bottomWindowCounts: counts, reverse: true,
+                                      frontmostInTopRow: false)!
+        #expect(forward.selection == .app(1, row: .bottom))
+        #expect(reverse.selection == .app(2, row: .bottom))
     }
 
     @Test func tabWrapsBothWays() {
@@ -121,25 +138,58 @@ import Testing
         #expect(m.selection == .app(2))
     }
 
-    @Test func graveStepsThroughTheSelectedAppsWindows() {
-        var m = SwitcherMachine(windowCounts: [1, 3, 0])!
-        #expect(m.handle(.grave(reverse: false)) == .changed)
-        #expect(m.selection == .window(app: 1, window: 0))
-        _ = m.handle(.grave(reverse: false)); _ = m.handle(.grave(reverse: false))
-        #expect(m.selection == .window(app: 1, window: 2))
-        _ = m.handle(.grave(reverse: false)) // wraps
-        #expect(m.selection == .window(app: 1, window: 0))
-        _ = m.handle(.grave(reverse: true)) // wraps back
-        #expect(m.selection == .window(app: 1, window: 2))
-        _ = m.handle(.tab(reverse: false))
-        #expect(m.selection == .app(2))
-        #expect(m.handle(.grave(reverse: false)) == .unchanged) // no windows
+    @Test func graveTogglesRowsWithoutSteppingWindows() {
+        for reverse in [false, true] {
+            let grave = SessionKey.grave(reverse: reverse)
+            var m = SwitcherMachine(windowCounts: [3, 3], bottomWindowCounts: [3])!
+            #expect(m.handle(grave) == .changed)
+            #expect(m.selection == .app(0, row: .bottom))
+            #expect(m.handle(grave) == .changed)
+            #expect(m.selection == .app(0))
+
+            _ = m.handle(.down)
+            #expect(m.selection == .window(app: 0, window: 0))
+            #expect(m.handle(grave) == .changed)
+            #expect(m.selection == .app(0, row: .bottom))
+            _ = m.handle(.up)
+            #expect(m.selection == .window(app: 0, window: 0, row: .bottom))
+            #expect(m.handle(grave) == .changed)
+            #expect(m.selection == .app(0))
+
+            var singleRow = SwitcherMachine(windowCounts: [1, 3])!
+            #expect(singleRow.handle(grave) == .unchanged)
+            #expect(singleRow.selection == .app(1))
+            _ = singleRow.handle(.down)
+            #expect(singleRow.handle(grave) == .unchanged)
+            #expect(singleRow.selection == .window(app: 1, window: 0))
+            _ = singleRow.point(at: nil)
+            #expect(singleRow.handle(grave) == .unchanged)
+            #expect(!singleRow.hasSelection && singleRow.selection == .window(app: 1, window: 0))
+        }
     }
 
-    @Test func reverseGraveFromTheAppRowSelectsTheLastWindow() {
-        var m = SwitcherMachine(windowCounts: [1, 3])!
-        _ = m.handle(.grave(reverse: true))
-        #expect(m.selection == .window(app: 1, window: 2))
+    @Test func bottomRowMirrorsVerticalNavigationAndKeepsHorizontalNavigation() {
+        var m = SwitcherMachine(windowCounts: [], bottomWindowCounts: [2, 2])!
+        #expect(m.handle(.grave(reverse: false)) == .unchanged)
+        #expect(m.handle(.down) == .unchanged)
+        _ = m.handle(.up)
+        #expect(m.selection == .window(app: 1, window: 0, row: .bottom))
+        _ = m.handle(.up)
+        #expect(m.selection == .window(app: 1, window: 1, row: .bottom))
+        #expect(m.handle(.up) == .unchanged)
+        _ = m.handle(.down)
+        #expect(m.selection == .window(app: 1, window: 0, row: .bottom))
+        _ = m.handle(.left)
+        #expect(m.selection == .window(app: 0, window: 0, row: .bottom))
+        _ = m.handle(.right)
+        #expect(m.selection == .window(app: 1, window: 0, row: .bottom))
+        _ = m.handle(.down)
+        #expect(m.selection == .app(1, row: .bottom))
+        _ = m.handle(.up)
+        _ = m.handle(.tab(reverse: false))
+        #expect(m.selection == .app(0, row: .bottom))
+        _ = m.handle(.tab(reverse: true))
+        #expect(m.selection == .app(1, row: .bottom))
     }
 
     @Test func escapeCancelsAndOtherKeysAreIgnored() {
@@ -155,8 +205,27 @@ import Testing
         #expect(m.selection == .window(app: 1, window: 1))
         m.updateWindowCounts([1, 0])
         #expect(m.selection == .app(1))
-        m.updateWindowCounts([1]) // shape mismatch is ignored
-        #expect(m.windowCounts == [1, 0])
+    }
+
+    @Test func liveWindowCountUpdatesUseTheSelectedRow() {
+        var m = SwitcherMachine(windowCounts: [1, 3], bottomWindowCounts: [0, 3])!
+        _ = m.point(at: .window(app: 1, window: 2, row: .bottom))
+        m.updateWindowCounts([1, 4], bottomWindowCounts: [0, 2])
+        #expect(m.selection == .window(app: 1, window: 1, row: .bottom))
+        _ = m.point(at: nil)
+        m.updateWindowCounts([1, 4], bottomWindowCounts: [0, 2], selectedWindowIndex: 0)
+        #expect(!m.hasSelection && m.selection == .window(app: 1, window: 0, row: .bottom))
+        m.updateWindowCounts([1, 5], bottomWindowCounts: [0])
+        #expect(m.selection == .app(0, row: .bottom))
+        m.updateWindowCounts([1, 5])
+        #expect(m.selection == .app(0))
+    }
+
+    @Test func removingTheSelectedAppKeepsTheNearestAppInTheSameRow() {
+        var m = SwitcherMachine(windowCounts: [1, 2, 3], bottomWindowCounts: [1], reverse: true)!
+        #expect(m.selection == .app(2))
+        m.updateWindowCounts([1, 2], bottomWindowCounts: [1, 3])
+        #expect(m.selection == .app(1))
     }
 }
 
@@ -344,7 +413,7 @@ import Testing
 
 @Suite struct PointerTests {
     @Test func switcherFollowsThePointer() {
-        var m = SwitcherMachine(windowCounts: [2, 3, 0])!
+        var m = SwitcherMachine(windowCounts: [2, 3, 0], bottomWindowCounts: [1, 1])!
         #expect(m.point(at: .app(2)) == .changed)
         #expect(m.selection == .app(2) && m.hasSelection)
         #expect(m.point(at: .window(app: 1, window: 2)) == .changed)
@@ -353,6 +422,14 @@ import Testing
         // Targets that no longer exist are ignored.
         #expect(m.point(at: .window(app: 2, window: 0)) == .unchanged)
         #expect(m.point(at: .app(3)) == .unchanged)
+        #expect(m.point(at: .app(2, row: .bottom)) == .unchanged)
+        #expect(m.point(at: .window(app: 1, window: 2, row: .bottom)) == .unchanged)
+        #expect(m.point(at: .window(app: 1, window: 0, row: .bottom)) == .changed)
+        #expect(m.selection == .window(app: 1, window: 0, row: .bottom))
+        #expect(m.point(at: .app(0, row: .bottom)) == .changed)
+        #expect(m.selection == .app(0, row: .bottom))
+        #expect(m.point(at: .app(0)) == .changed)
+        #expect(m.selection == .app(0))
     }
 
     @Test func switcherBackdropClearsAndKeysResumeFromTheLastItem() {

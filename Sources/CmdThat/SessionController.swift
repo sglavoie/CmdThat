@@ -128,7 +128,7 @@ final class SessionController {
         if !app.windows.isEmpty {
             // The list keeps its place while nothing is selected, so the rows stay under the pointer.
             var selectedWindow: Int?
-            if case .window(_, let w) = s.machine.selection { selectedWindow = w }
+            if case .window(_, let w, _) = s.machine.selection { selectedWindow = w }
             let layout = switcherListLayout(rowCount: app.windows.count, tileWidth: tile, screen: s.screen, roomForTiles: state.tilePreview != nil)
             state.listFontSize = layout.fontSize
             state.listWidth = layout.width

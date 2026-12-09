@@ -22,7 +22,7 @@ struct SwitcherState {
     func windows(of pid: Int32) -> [DemoWindow] { snapshot[pid] ?? [] }
 
     var selectedWindow: DemoWindow? {
-        guard case .window(let i, let w) = machine.selection else { return nil }
+        guard case .window(let i, let w, _) = machine.selection else { return nil }
         return windows(of: apps[i].pid)[w]
     }
 
