@@ -68,16 +68,15 @@ H, J, K and L move like the arrow keys in both panels, Vim-style.
 
 ### Mouse
 
-In either panel, the mouse points and the keyboard decides:
-
-- Moving the pointer over an app, a window row or a card selects it; no click is needed. The
-  pointer selects only once it moves, so one resting where a panel opens changes nothing.
+- Moving the pointer over an app in either ⌥⇥ row, a window or a ⌘\` card selects it. A pointer
+  resting where the panel opens leaves the initial selection in place.
 - On the backdrop, off every app and window, nothing is selected: releasing the key leaves
   focus where it was, but marks, tiles and pins still apply. Meanwhile M, W, T, Q (⌥⇥ only) and
   the digits do nothing, and an arrow key, ⇥ or \` picks up from the last selection.
-- Scrolling steps through the ⌥⇥ window list (up from the first window goes back to the app row)
-  or through the ⌘\` cards.
-- Clicks do nothing; releasing ⌥ (⌘) applies the selection as usual.
+- Scroll down to enter the top ⌥⇥ window list, or up to enter the bottom row's list. Scroll back
+  toward the app row to return to it. In ⌘\`, scrolling steps through the cards.
+- Right-click an app or window in ⌥⇥ to remove it from the top row or restore it from the bottom
+  row, just like D. Release ⌥ to apply the changes, or press esc to cancel.
 
 ### Tile marks
 

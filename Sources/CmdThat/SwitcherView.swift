@@ -62,7 +62,7 @@ struct SwitcherView: View {
         let topActive = state.activeRow == .top
         ZStack {
             VStack(spacing: 0) {
-                appRow(state.apps, active: topActive)
+                appRow(state.apps, row: .top)
                 if topActive {
                     activeList.padding(.top, Self.rowToListSpacing).pointerRegion(.group)
                 } else if let preview = state.tilePreview {
@@ -79,7 +79,7 @@ struct SwitcherView: View {
                     TilePreviewView(preview: preview).fixedSize().padding(.bottom, Self.rowToListSpacing)
                 }
                 if !state.removedApps.isEmpty {
-                    appRow(state.removedApps, active: !topActive)
+                    appRow(state.removedApps, row: .bottom)
                         .opacity(topActive ? 0.42 : 1)
                     Text("Removed from ⌥⇥ · D restores")
                         .font(.system(size: 11, weight: .semibold))
@@ -98,14 +98,11 @@ struct SwitcherView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func appRow(_ apps: [SwitcherViewState.App], active: Bool) -> some View {
+    private func appRow(_ apps: [SwitcherViewState.App], row: SwitcherRow) -> some View {
         HStack(spacing: 4) {
             ForEach(apps) { app in
-                if active {
-                    tile(app, selected: app.id == state.selectedApp).pointerRegion(.item(.app(app.id)))
-                } else {
-                    tile(app, selected: false)
-                }
+                tile(app, selected: row == state.activeRow && app.id == state.selectedApp)
+                    .pointerRegion(.item(.app(app.id, row: row)))
             }
         }
         .fixedSize()
@@ -199,7 +196,7 @@ struct SwitcherView: View {
                 .padding(.horizontal, 8 * s).padding(.vertical, 5 * s)
                 .foregroundStyle(selected ? .white : .primary)
                 .background(RoundedRectangle(cornerRadius: 7 * s, style: .continuous).fill(selected ? Color.accentColor : .clear))
-                .pointerRegion(.item(.window(w.id)))
+                .pointerRegion(.item(.switcherWindow(w.id, row: state.activeRow)))
             }
             if state.hiddenBelow > 0 { more(state.hiddenBelow) }
         }

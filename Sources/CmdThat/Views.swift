@@ -4,7 +4,8 @@ import SwiftUI
 
 /// What the mouse can point at in a panel: an app (switcher row) or a window (list row or card).
 enum HoverTarget: Hashable {
-    case app(pid_t)
+    case app(pid_t, row: SwitcherRow)
+    case switcherWindow(CGWindowID, row: SwitcherRow)
     case window(CGWindowID)
 }
 
@@ -13,8 +14,8 @@ typealias HoverRegion = PointerRegion<HoverTarget>
 /// A borderless, non-activating floating panel: it never takes focus from the frontmost app.
 /// It covers the whole screen, menu bar and Dock included, the way LaunchGrid's Full Screen mode does.
 ///
-/// The mouse only points: moving it over an app or window selects it (`onPointer`), and scrolling
-/// steps through the items (`onScroll`). Clicks do nothing; releasing the modifier still decides.
+/// Moving the mouse selects the item under it, and scrolling steps through the items.
+/// The switcher also handles right-clicks; releasing the modifier applies the session.
 final class HUDPanel<Content: View>: NSPanel {
     let hosting: HUDHostingView<Content>
 
@@ -24,6 +25,8 @@ final class HUDPanel<Content: View>: NSPanel {
         get { hosting.onPointer }
         set { hosting.onPointer = newValue }
     }
+
+    var onRightClick: ((PointerHit<HoverTarget>) -> Void)?
 
     /// Selection steps from the scroll wheel or trackpad: positive is next, negative previous.
     var onScroll: ((Int) -> Void)? {
@@ -59,9 +62,11 @@ final class HUDPanel<Content: View>: NSPanel {
         switch event.type {
         case .scrollWheel:
             hosting.scroll(event)
-        case .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown, .rightMouseUp,
+        case .rightMouseDown:
+            onRightClick?(hosting.pointerHit(for: event))
+        case .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseUp,
              .rightMouseDragged, .otherMouseDown, .otherMouseUp, .otherMouseDragged:
-            break // clicks do nothing
+            break
         default:
             super.sendEvent(event)
         }
@@ -106,9 +111,13 @@ final class HUDHostingView<Content: View>: NSHostingView<FullScreenHUD<Content>>
         let location = NSEvent.mouseLocation
         guard location != lastPointer else { return }
         lastPointer = location
+        onPointer?(pointerHit(for: event))
+    }
+
+    func pointerHit(for event: NSEvent) -> PointerHit<HoverTarget> {
         let p = convert(event.locationInWindow, from: nil)
         let point = isFlipped ? p : NSPoint(x: p.x, y: bounds.height - p.y)
-        onPointer?(HoverRegion.hit(point, in: regions))
+        return HoverRegion.hit(point, in: regions)
     }
 
     func scroll(_ event: NSEvent) {

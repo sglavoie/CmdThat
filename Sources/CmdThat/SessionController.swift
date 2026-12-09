@@ -32,6 +32,7 @@ final class SessionController {
         self.switcherPanel = switcherPanel
         store.onChange = { [weak self] in self?.storeChanged() }
         switcherPanel?.onPointer = { [weak self] in self?.pointer($0) }
+        switcherPanel?.onRightClick = { [weak self] in self?.pointer($0, rightClick: true) }
         overviewPanel.onPointer = { [weak self] in self?.pointer($0) }
         switcherPanel?.onScroll = { [weak self] in self?.scroll($0) }
         overviewPanel.onScroll = { [weak self] in self?.scroll($0) }
@@ -269,7 +270,7 @@ final class SessionController {
 
     /// Follows the pointer: the app or window under it is selected, the backdrop selects nothing,
     /// and a gap between items leaves the selection alone.
-    private func pointer(_ hit: PointerHit<HoverTarget>) {
+    func pointer(_ hit: PointerHit<HoverTarget>, rightClick: Bool = false) {
         switch session {
         case .idle:
             return
@@ -277,26 +278,30 @@ final class SessionController {
             guard s.shown else { return }
             let target: SwitcherSelection?
             switch hit {
-            case .gap:
+            case .gap, .item(.window):
                 return
             case .backdrop:
+                guard !rightClick else { return }
                 target = nil
-            case .item(.app(let pid)):
-                guard let i = s.apps(in: s.activeRow).firstIndex(where: { $0.pid == pid }) else { return }
-                target = .app(i, row: s.activeRow)
-            case .item(.window(let id)):
+            case .item(.app(let pid, let row)):
+                guard let i = s.apps(in: row).firstIndex(where: { $0.pid == pid }) else { return }
+                target = .app(i, row: row)
+            case .item(.switcherWindow(let id, let row)):
                 let i = s.machine.appIndex
-                guard let w = s.selectedApp.windows.firstIndex(where: { $0.id == id }) else { return }
-                target = .window(app: i, window: w, row: s.activeRow)
+                guard row == s.activeRow,
+                      let w = s.selectedApp.windows.firstIndex(where: { $0.id == id }) else { return }
+                target = .window(app: i, window: w, row: row)
             }
-            guard s.machine.point(at: target) == .changed else { return }
+            let selectionChanged = s.machine.point(at: target) == .changed
+            let removalChanged = rightClick && s.toggleRemoval() == .changed
+            guard selectionChanged || removalChanged else { return }
             log.debug("switcher pointer -> \(String(describing: s.machine.selection), privacy: .public) selected=\(s.machine.hasSelection)")
             session = .switcher(s)
             renderSwitcher(s)
         case .overview(var s):
             let index: Int?
             switch hit {
-            case .gap, .item(.app):
+            case .gap, .item(.app), .item(.switcherWindow):
                 return
             case .backdrop:
                 index = nil
