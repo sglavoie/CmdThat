@@ -7,70 +7,6 @@ private let log = Logger(subsystem: "com.sglavoie.cmdthat", category: "session")
 /// Runs alt+tab and cmd+` sessions: turns tap events into state-machine steps, panels and actions.
 @MainActor
 final class SessionController {
-    struct SwitcherSession {
-        var token: SessionWord
-        var machine: SwitcherMachine
-        var apps: [AppSnapshot]
-        var screen: NSScreen
-        var shown = false
-        var marks = SwitcherMarks()
-        /// The pins as edited in this session (digits); they replace the real ones on release.
-        var pins: PinBoard
-
-        /// The highlighted window, once the list is entered; nil while the pointer rests on the backdrop.
-        var selectedWindow: WindowSnapshot? {
-            guard machine.hasSelection, case .window(let i, let w) = machine.selection else { return nil }
-            return apps[i].windows[w]
-        }
-
-        mutating func refreshWindows(using windowsForApp: (AppSnapshot) -> [WindowSnapshot]) {
-            var selectedWindowIndex: Int?
-            for i in apps.indices {
-                let windows = windowsForApp(apps[i])
-                if case .window(let app, let row) = machine.selection, app == i {
-                    let id = apps[i].windows[row].id
-                    selectedWindowIndex = windows.firstIndex { $0.id == id }
-                }
-                apps[i].windows = windows
-            }
-            machine.updateWindowCounts(apps.map(\.windows.count), selectedWindowIndex: selectedWindowIndex)
-        }
-
-        /// The window T tags on the app row: the selected app's front window.
-        var appFrontWindow: WindowSnapshot? {
-            let windows = apps[machine.appIndex].windows
-            return windows.first { !$0.isMinimized } ?? windows.first
-        }
-
-        /// The windows tagged to tile, in tag order, with their apps: those still open, of apps not quitting.
-        var tiledWindows: [(window: WindowSnapshot, app: AppSnapshot)] {
-            guard !marks.tiles.isEmpty else { return [] }
-            var byID: [CGWindowID: (WindowSnapshot, AppSnapshot)] = [:]
-            for app in apps where !marks.quitApps.contains(app.pid) {
-                for w in app.windows { byID[w.id] = (w, app) }
-            }
-            return marks.tiles.order.compactMap { byID[$0] }
-        }
-    }
-
-    private struct OverviewSession {
-        var token: SessionWord
-        var machine: OverviewMachine
-        var app: AppSnapshot
-        var screen: NSScreen
-        var cardWidth: CGFloat
-        /// Whether the cards were sized to leave room for the tile preview.
-        var roomForTiles = false
-        /// The pins as edited in this session (digits); they replace the real ones on release.
-        var pins: PinBoard
-    }
-
-    private enum Session {
-        case idle
-        case switcher(SwitcherSession)
-        case overview(OverviewSession)
-    }
-
     private let store: WindowStore
     private let pins: PinService
     private let thumbnails: ThumbnailService
@@ -207,36 +143,6 @@ final class SessionController {
         switcherPanel.present(SwitcherView(state: state), on: s.screen)
     }
 
-    /// The tile row's estimated height: icon, name line and padding, as `SwitcherView.tile` draws them.
-    private func switcherTileHeight(_ tileWidth: CGFloat) -> CGFloat {
-        tileWidth * 0.62 + 4 + (11 * Self.lineHeight).rounded(.up) + 12
-    }
-
-    /// Where the tile row starts: centered in the top quarter of the screen.
-    private func switcherRowTop(tileWidth: CGFloat, screen: NSScreen) -> CGFloat {
-        max(14, (screen.frame.height / 8 - switcherTileHeight(tileWidth) / 2).rounded(.down))
-    }
-
-    /// The list's font, width and row count for the room between the tile row and the screen's bottom.
-    private func switcherListLayout(rowCount: Int, tileWidth: CGFloat, screen: NSScreen, roomForTiles: Bool) -> SwitcherListLayout {
-        let listTop = switcherRowTop(tileWidth: tileWidth, screen: screen) + switcherTileHeight(tileWidth) + SwitcherView.rowToListSpacing
-        var bottomMargin: CGFloat = 32 + SwitcherView.rowToListSpacing + (11 * Self.lineHeight).rounded(.up) // + the key hint
-        if roomForTiles { bottomMargin += Self.tilePreviewHeight + SwitcherView.rowToListSpacing }
-        return SwitcherListLayout(
-            rowCount: rowCount,
-            availableHeight: screen.frame.height - listTop - bottomMargin,
-            maxWidth: (screen.frame.width * 0.8).rounded(.down),
-            lineHeight: Self.lineHeight
-        )
-    }
-
-    /// The system font's line height per point of size.
-    private static let lineHeight: CGFloat = {
-        let f = NSFont.systemFont(ofSize: 100)
-        return (f.ascender - f.descender + f.leading) / 100
-    }()
-
-    // MARK: Overview
 
     private func openOverview(token: SessionWord) {
         guard let front = NSWorkspace.shared.frontmostApplication, WindowStore.isCandidate(front) else {
@@ -268,19 +174,6 @@ final class SessionController {
             guard let self, case .overview(let current) = self.session, current.token == token else { return }
             self.renderOverview(current)
         }
-    }
-
-    /// The overview's card width: as large as lets every card fit on the screen, with room for
-    /// the tile preview below the grid when asked.
-    private func overviewCardWidth(count: Int, columns: Int, screen: NSScreen, roomForTiles: Bool) -> CGFloat {
-        // The panel fills the screen; the cards may use most of it.
-        let frame = screen.frame
-        let spacing: CGFloat = 10, chrome: CGFloat = 12 // card padding on both sides
-        let rows = max(1, (count + columns - 1) / columns)
-        let reserved: CGFloat = roomForTiles ? Self.tilePreviewHeight + 12 : 0
-        let byWidth = (frame.width * 0.9 - 32) / CGFloat(columns) - spacing - chrome
-        let byHeight = ((frame.height * 0.85 - 90 - reserved) / CGFloat(rows) - spacing - 30 - chrome) / 0.625
-        return max(120, min(560, byWidth, byHeight)).rounded(.down)
     }
 
     private func renderOverview(_ s: OverviewSession) {
@@ -473,46 +366,6 @@ final class SessionController {
                 }
             }
         }
-    }
-
-    // MARK: Tiling
-
-    /// Points between tiled windows and around them: none, so they use every point of the screen.
-    static let tileGap: CGFloat = 0
-    private static let tilePreviewHeight: CGFloat = TilePreview.height + 20 // + its padding
-
-    /// Lays `windows` out on `screen` (its visible part: no menu bar or Dock), in order, then
-    /// raises them all, ending with `focus`.
-    private func tile(_ windows: [(WindowSnapshot, pid_t)], layout: TileLayout, on screen: NSScreen, focus: CGWindowID?) {
-        let primaryHeight = NSScreen.screens.first?.frame.height ?? screen.frame.height
-        let area = ScreenGeometry.cgRect(fromAppKit: screen.visibleFrame, primaryHeight: primaryHeight)
-        let frames = layout.frames(count: windows.count, in: area, gap: Self.tileGap)
-        log.notice("tiling \(windows.count) windows as \(layout.rawValue, privacy: .public) on \(screen.localizedName, privacy: .public)")
-        for ((window, pid), frame) in zip(windows, frames) {
-            let placed = WindowActions.place(window, pid: pid, in: frame)
-            log.info("tile \(window.id) -> \(NSStringFromRect(frame), privacy: .public) placed=\(placed)")
-        }
-        // Each focus raises one window above the rest; the focused one goes last, on top.
-        for (window, pid) in windows.reversed() where window.id != focus {
-            WindowActions.focus(window, pid: pid)
-        }
-        if let (window, pid) = windows.first(where: { $0.0.id == focus }) {
-            WindowActions.focus(window, pid: pid)
-        }
-    }
-
-    /// The miniature of `screen` showing `layout` with one cell per icon.
-    private func tilePreview(_ layout: TileLayout, icons: [NSImage], screen: NSScreen) -> TilePreview {
-        let area = screen.visibleFrame
-        let h = TilePreview.height
-        let w = (h * area.width / max(1, area.height)).rounded()
-        let frames = layout.frames(count: icons.count, in: CGRect(x: 0, y: 0, width: w, height: h), gap: 2) // a hairline, only so the cells read apart
-        return TilePreview(
-            name: layout.name,
-            cells: zip(frames, icons).enumerated().map { .init(id: $0.offset + 1, frame: $0.element.0, icon: $0.element.1) },
-            size: CGSize(width: w, height: h),
-            canCycle: TileLayout.options(for: icons.count).count > 1
-        )
     }
 
     /// Closes any open session and hands the keyboard back.
