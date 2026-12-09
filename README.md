@@ -13,7 +13,7 @@ A keyboard-first app and window switcher for macOS, living in the menu bar.
 - **Pins:** in either panel, press 1–9 to pin the selected window to that slot; from then on
   **⌥1 … ⌥9** jumps straight to it from anywhere, without opening a panel.
 
-cmd+tab and cmd+shift+\` are left alone, and so is alt+\`, which types a grave accent (à, è) on US layouts.
+cmd+tab and cmd+shift+\` are left alone. Outside the ⌥⇥ switcher, alt+\` still types a grave accent (à, è) on US layouts.
 
 ## Install
 
@@ -33,11 +33,12 @@ overview's thumbnails); see [Permissions](#permissions). Upgrade with `brew upgr
 | Key (⌥ held) | Effect |
 |---|---|
 | ⇥ / ⇧⇥, ← / → (H / L) | Move between apps (wraps) |
-| ↓ (J) | Enter the selected app's window list (always shown below the apps) |
-| \` / ⇧\` | Step through the selected app's windows (wraps) |
+| ↓ (J) in the top row / ↑ (K) in the bottom row | Enter the selected app's window list |
 | ↑ / ↓ (K / J) in the list | Move between windows (minimized ones are last and dimmed) |
-| ↑ (K) on the first window | Back to the app row |
+| ↑ (K) on the top list's first window / ↓ (J) on the bottom list's nearest window | Back to the app row |
 | ← / → (H / L) in the list | Next/previous app, list stays open |
+| D | Remove the selected app or window from the top row, or restore it from the bottom row |
+| \` / ⇧\` | Toggle between the top row and the removed items row when both are present |
 | M in the list | Mark the selected window for minimize (again to unmark) |
 | W in the list | Mark the selected window for close (again to unmark) |
 | Q | Quit the selected app on release (again to undo); works for several apps |
@@ -49,7 +50,8 @@ overview's thumbnails); see [Permissions](#permissions). Upgrade with `brew upgr
 
 Marks follow the window, not its place in the list, and stay when you move to another app.
 
-A quick ⌥⇥ (under 150 ms) switches to the previous app without showing the panel.
+A quick ⌥⇥ (under 150 ms) switches to the most recent other app in the top row without showing
+the panel.
 
 ### ⌘\` overview
 
@@ -114,13 +116,25 @@ slot (📌 ⌥2) in the list and on the overview's cards, and app icons show the
 - A pin whose window closed goes to its app's front window; if the app quit, ⌥n launches it.
 - Pins are saved and survive relaunches. After an app or CmdThat restarts, a pin finds its window
   again by its title when nothing else changed; until then it goes to the app.
-- The menu bar icon lists the pins: click one to jump, hold ⌥ to turn the lines into Unpin, or
-  Unpin All.
+- The menu bar lists pins and has a **Removed from ⌥⇥** section. Click a pin to jump, or hold ⌥
+  for Unpin and Unpin All.
 
 Nothing happens until you release ⌥, so esc undoes a misfire (pins included).
 
 Inside the overview, ⌘ is held while you press M, W or Q, but CmdThat takes those keys, so the app
 never sees ⌘M, ⌘W or ⌘Q.
+
+### Removing items
+
+Press D or right-click an app or window in ⌥⇥ to move it out of the top row. The dimmed bottom row
+shows running apps with removed items, and its window list opens upward. Press \` to switch rows.
+Use D or right-click in the bottom row to restore a window or to restore an app and all its
+removed windows. Releasing ⌥ on a removed item still switches to it. Release ⌥ to apply changes,
+or press esc to cancel.
+
+Removed apps stay removed across relaunches. Removed windows stay removed until they close or
+CmdThat restarts. In the menu bar's **Removed from ⌥⇥** section, click an app or window to restore
+it, or choose **Restore All**. The menu also lists removed apps that aren't running.
 
 ## Build and install
 

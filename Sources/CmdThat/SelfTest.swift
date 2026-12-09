@@ -10,34 +10,32 @@ import CmdThatCore
 /// release (pins its front window to slot 1), ⌥⇥ ↓ ↓ release (focuses the other window), ⌥1 (back
 /// to the pinned one), ⌥1 again (back again); the focused window is printed after each. Then ⌥⇥ to the dummy, ↓ W ↓ M,
 /// release (one window closes, the other minimizes), then ⌥⇥ to the dummy, Q, release (the dummy
-/// is asked to quit). The dummy writes what
-/// happened to it into REPORT. Releasing alt acts on the dummy only (`onlyActOn`), so a session
+/// is asked to quit). A fresh dummy then exercises removal and restoration of one window.
+/// The dummy writes what happened to it into REPORT. Releasing alt acts on the dummy only (`onlyActOn`), so a session
 /// that lands on another app does nothing to it. Quit any running CmdThat first, or both taps take
 /// the keys.
 @MainActor
 enum SelfTest {
-    static func run(store: WindowStore, controller: SessionController, report: URL, tapRunning: Bool) async {
+    static func run(store: WindowStore, controller: SessionController, report: URL, tapRunning: Bool,
+                    removed: RemovedService, defaults: UserDefaults, suiteName: String) async -> Bool {
         print("selftest: accessibility=\(Permissions.accessibility) tap=\(tapRunning)")
-        guard tapRunning, let exe = Bundle.main.executableURL else { return }
+        guard tapRunning else { return false }
+        guard removed.items.apps.isEmpty else {
+            print("selftest: \(suiteName) loaded the seeded \(RemovedService.defaultsKey)")
+            return false
+        }
         try? Data().write(to: report)
 
-        let dummy = Process()
-        dummy.executableURL = exe
-        dummy.arguments = ["--selftest-dummy", report.path]
-        do { try dummy.run() } catch {
-            print("selftest: cannot launch dummy: \(error.localizedDescription)")
-            return
-        }
-        controller.onlyActOn = dummy.processIdentifier
+        guard let dummy = await launchDummy(report: report, controller: controller) else { return false }
         defer { if dummy.isRunning { dummy.terminate() } }
-        try? await Task.sleep(for: .seconds(2.5))
-        // A background launch is not activated, which would leave the dummy last in the switcher
-        // and many tabs away; bring it to the front so it is one key away.
-        _ = SkyLight.focus(pid: dummy.processIdentifier, windowID: 0)
-        try? await Task.sleep(for: .seconds(0.5))
+        defer {
+            controller.onlyActOn = -1
+            if controller.activeSwitcher != nil { altUp() }
+        }
+        let openDummy = { await openSwitcher(on: dummy.processIdentifier, store: store, controller: controller) }
 
         print("selftest: round 0 (T ↓ ↓ T: tile)")
-        guard await openSwitcher(on: dummy.processIdentifier, store: store) else { return }
+        guard await openDummy() else { return false }
         await press(KeyCode.t) // the app row: tags the front window
         await press(KeyCode.down)
         await press(KeyCode.down)
@@ -47,14 +45,14 @@ enum SelfTest {
         reportTiles(pid: dummy.processIdentifier)
 
         print("selftest: round P (↓ 1: pin; ⌥1 jumps there, ⌥1 again goes back)")
-        guard await openSwitcher(on: dummy.processIdentifier, store: store) else { return }
+        guard await openDummy() else { return false }
         await press(KeyCode.down)
         let pinned = focusedTitle(pid: dummy.processIdentifier)
         await press(KeyCode.digits[0])
         altUp()
         try? await Task.sleep(for: .seconds(1))
         print("selftest: pinned to ⌥1: \(pinned)")
-        guard await openSwitcher(on: dummy.processIdentifier, store: store) else { return }
+        guard await openDummy() else { return false }
         await press(KeyCode.down)
         await press(KeyCode.down)
         altUp()
@@ -70,7 +68,7 @@ enum SelfTest {
         }
 
         print("selftest: round 1 (↓ W ↓ M)")
-        guard await openSwitcher(on: dummy.processIdentifier, store: store) else { return }
+        guard await openDummy() else { return false }
         await press(KeyCode.down)
         await press(KeyCode.w)
         await press(KeyCode.down)
@@ -79,7 +77,7 @@ enum SelfTest {
         try? await Task.sleep(for: .seconds(1.5))
 
         print("selftest: round 2 (Q)")
-        guard await openSwitcher(on: dummy.processIdentifier, store: store) else { return }
+        guard await openDummy() else { return false }
         await press(KeyCode.q)
         altUp()
         try? await Task.sleep(for: .seconds(2))
@@ -87,6 +85,88 @@ enum SelfTest {
         print("selftest: dummy still running=\(dummy.isRunning)")
         print("selftest: dummy report:")
         print((try? String(contentsOf: report, encoding: .utf8)) ?? "(none)", terminator: "")
+        guard !dummy.isRunning,
+              let replacement = await launchDummy(report: report, controller: controller) else { return false }
+        defer { if replacement.isRunning { replacement.terminate() } }
+        guard await removeAndRestoreWindow(pid: replacement.processIdentifier, store: store, controller: controller),
+              verifyAppEdit(removed: removed, defaults: defaults, suiteName: suiteName) else { return false }
+        print("selftest: PASS window removal and restoration round trip and nonpersistent app-list edit")
+        return true
+    }
+
+    private static func launchDummy(report: URL, controller: SessionController) async -> Process? {
+        let dummy = Process()
+        dummy.executableURL = Bundle.main.executableURL
+        dummy.arguments = ["--selftest-dummy", report.path]
+        do { try dummy.run() } catch {
+            print("selftest: cannot launch dummy: \(error.localizedDescription)")
+            return nil
+        }
+        controller.onlyActOn = dummy.processIdentifier
+        try? await Task.sleep(for: .seconds(2.5))
+        // Bring the background launch near the head of the MRU order.
+        _ = SkyLight.focus(pid: dummy.processIdentifier, windowID: 0)
+        try? await Task.sleep(for: .seconds(0.5))
+        return dummy
+    }
+
+    private static func removeAndRestoreWindow(pid: pid_t, store: WindowStore, controller: SessionController) async -> Bool {
+        print("selftest: round D (remove a window, reopen, restore, reopen)")
+        guard await openSwitcher(on: pid, store: store, controller: controller) else { return false }
+        await press(KeyCode.down)
+        guard let target = controller.activeSwitcher?.selectedWindow,
+              controller.activeSwitcher?.selectedApp.pid == pid else {
+            print("selftest: could not select a dummy window for removal")
+            return false
+        }
+        await press(KeyCode.d)
+        altUp()
+        try? await Task.sleep(for: .milliseconds(500))
+
+        guard await openSwitcher(on: pid, store: store, controller: controller) else { return false }
+        await press(KeyCode.grave)
+        guard await selectDummy(pid, in: .bottom, controller: controller),
+              let index = controller.activeSwitcher?.selectedApp.windows.firstIndex(where: { $0.id == target.id }) else {
+            print("selftest: \(target.title) (\(target.id)) missing from the reopened bottom row")
+            return false
+        }
+        print("selftest: reopened bottom row lists \(target.title) (\(target.id))")
+        for _ in 0...index { await press(KeyCode.up) }
+        guard controller.activeSwitcher?.selectedWindow?.id == target.id else {
+            print("selftest: could not select the same dummy window for restoration")
+            return false
+        }
+        await press(KeyCode.d)
+        altUp()
+        try? await Task.sleep(for: .milliseconds(500))
+
+        guard await openSwitcher(on: pid, store: store, controller: controller),
+              let reopened = controller.activeSwitcher, reopened.activeRow == .top,
+              reopened.selectedApp.windows.contains(where: { $0.id == target.id }),
+              !reopened.apps(in: .bottom).contains(where: { $0.pid == pid }) else {
+            print("selftest: \(target.title) (\(target.id)) missing from the restored top list or dummy still in bottom row")
+            return false
+        }
+        print("selftest: reopened top row lists \(target.title) (\(target.id)) after restoration")
+        await press(KeyCode.escape)
+        altUp()
+        return true
+    }
+
+    private static func verifyAppEdit(removed: RemovedService, defaults: UserDefaults, suiteName: String) -> Bool {
+        let key = RemovedService.defaultsKey
+        let before = defaults.persistentDomain(forName: suiteName)?[key] as? Data
+        let fixture = removed.items
+        defer { removed.replace(with: fixture) }
+        let bundleID = "com.sglavoie.cmdthat.selftest.edited"
+        var edited = fixture
+        edited.toggleApp(bundleID: bundleID, name: "Self-test edit")
+        removed.replace(with: edited)
+        let changed = removed.items.isRemoved(app: bundleID)
+        let after = defaults.persistentDomain(forName: suiteName)?[key] as? Data
+        let equal = before != nil && before == after
+        print("selftest: domain=\(suiteName) key=\(key) seedLoaded=false inMemoryApp=\(bundleID) inMemoryChanged=\(changed) storedBytesEqual=\(equal)")
+        return changed && equal
     }
 
     /// The title of the focused window, when it is `pid`'s; else which app has focus.
@@ -116,25 +196,29 @@ enum SelfTest {
     }
 
     /// Holds alt, presses tab, then moves the selection to `pid`'s app in the switcher's order.
-    private static func openSwitcher(on pid: pid_t, store: WindowStore) async -> Bool {
+    private static func openSwitcher(on pid: pid_t, store: WindowStore, controller: SessionController) async -> Bool {
         store.refreshNow(pid) // its second window may not have been seen yet
-        let apps = store.snapshot(onscreen: OnscreenWindows.current())
-        guard let index = apps.firstIndex(where: { $0.pid == pid }) else {
-            print("selftest: dummy not in the switcher (\(apps.map(\.name)))")
-            return false
-        }
-        print("selftest: dummy is app \(index) with \(apps[index].windows.map(\.title))")
         altDown()
         // Keys posted right after alt goes down can arrive without it, which ends the session.
         try? await Task.sleep(for: .milliseconds(400))
-        await press(KeyCode.tab) // selects app 1, or app 0 when it is the only one
-        if apps.count > 1 {
-            if index == 0 {
-                await press(KeyCode.left)
-            } else {
-                for _ in 1..<index { await press(KeyCode.tab) }
-            }
+        await press(KeyCode.tab)
+        return await selectDummy(pid, in: .top, controller: controller)
+    }
+
+    private static func selectDummy(_ pid: pid_t, in row: SwitcherRow, controller: SessionController) async -> Bool {
+        guard let session = controller.activeSwitcher, session.shown, session.activeRow == row,
+              let index = session.apps(in: row).firstIndex(where: { $0.pid == pid }) else {
+            print("selftest: dummy not in active \(row) row")
+            return false
         }
+        let offset = index - session.machine.appIndex
+        for _ in 0..<abs(offset) { await press(offset < 0 ? KeyCode.left : KeyCode.right) }
+        guard let selected = controller.activeSwitcher, selected.activeRow == row,
+              selected.machine.hasSelection, selected.selectedApp.pid == pid else {
+            print("selftest: could not select dummy in \(row) row")
+            return false
+        }
+        print("selftest: dummy is app \(index) in \(row) with \(selected.selectedApp.windows.map(\.title))")
         return true
     }
 

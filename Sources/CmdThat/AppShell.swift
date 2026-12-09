@@ -89,12 +89,14 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let tapRunning: () -> Bool
     private let showPermissions: () -> Void
     private let pins: PinService
+    private let removed: RemovedService
     private var secureInputOn = false
 
-    init(tapRunning: @escaping () -> Bool, showPermissions: @escaping () -> Void, pins: PinService) {
+    init(tapRunning: @escaping () -> Bool, showPermissions: @escaping () -> Void, pins: PinService, removed: RemovedService) {
         self.tapRunning = tapRunning
         self.showPermissions = showPermissions
         self.pins = pins
+        self.removed = removed
         super.init()
         let menu = NSMenu()
         menu.delegate = self
@@ -142,6 +144,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         addPins(to: menu)
         menu.addItem(.separator())
+        addRemoved(to: menu)
+        menu.addItem(.separator())
 
         if !Permissions.accessibility || !Permissions.screenRecording {
             menu.addItem(withTitle: "Permissions…", action: #selector(openPermissions), keyEquivalent: "").target = self
@@ -188,6 +192,42 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     @objc private func unpin(_ sender: NSMenuItem) { pins.unpin(sender.tag) }
     @objc private func unpinAll() { pins.clear() }
 
+    private func addRemoved(to menu: NSMenu) {
+        let items = removed.items
+        let empty = items.apps.isEmpty && items.windows.isEmpty
+        let title = empty ? "Removed from ⌥⇥: nothing removed" : "Removed from ⌥⇥"
+        let header = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        header.isEnabled = false
+        menu.addItem(header)
+        guard !empty else { return }
+
+        for (bundleID, name) in items.apps.sorted(by: { ($0.value, $0.key) < ($1.value, $1.key) }) {
+            let item = menu.addItem(withTitle: name, action: #selector(restoreRemovedApp(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = bundleID
+        }
+        let windows = items.windows.map { id, window in
+            let name = NSRunningApplication(processIdentifier: window.pid)?.localizedName ?? "App \(window.pid)"
+            return (id: id, label: "\(name): \(window.title)")
+        }
+        for window in windows.sorted(by: { ($0.label, $0.id) < ($1.label, $1.id) }) {
+            let item = menu.addItem(withTitle: window.label, action: #selector(restoreRemovedWindow(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = Int(window.id)
+        }
+        menu.addItem(withTitle: "Restore All", action: #selector(restoreAllRemoved), keyEquivalent: "").target = self
+    }
+
+    @objc private func restoreRemovedApp(_ sender: NSMenuItem) {
+        if let bundleID = sender.representedObject as? String { removed.restoreApp(bundleID: bundleID) }
+    }
+
+    @objc private func restoreRemovedWindow(_ sender: NSMenuItem) {
+        removed.restoreWindow(id: UInt32(sender.tag))
+    }
+
+    @objc private func restoreAllRemoved() { removed.restoreAll() }
+
     @objc private func openPermissions() { showPermissions() }
 
     @objc private func toggleLogin() {
@@ -229,9 +269,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         appLog.notice("launched: accessibility=\(Permissions.accessibility) screenRecording=\(Permissions.screenRecording)")
         // Scripted runs start from an empty board and removal list.
-        let persists = !CommandLine.arguments.contains("--selftest-switcher") && !CommandLine.arguments.contains("--preview")
+        let previewIndex = CommandLine.arguments.firstIndex(of: "--preview")
+        let selfTestIndex = previewIndex == nil ? CommandLine.arguments.firstIndex(of: "--selftest-switcher") : nil
+        let persists = selfTestIndex == nil && previewIndex == nil
         pins = PinService(store: store, tapState: tapState, persists: persists)
-        removed = RemovedService(persists: persists)
+        let testSuiteName = "com.sglavoie.cmdthat.selftest.\(UUID().uuidString)"
+        var testDefaults: UserDefaults?
+        if selfTestIndex != nil {
+            guard let defaults = UserDefaults(suiteName: testSuiteName) else {
+                print("selftest: cannot create defaults suite \(testSuiteName)")
+                exit(1)
+            }
+            var seed = RemovedItems()
+            seed.toggleApp(bundleID: "com.sglavoie.cmdthat.selftest.seed", name: "Self-test seed")
+            guard let data = try? JSONEncoder().encode(seed) else {
+                print("selftest: cannot encode removals for defaults suite \(testSuiteName)")
+                exit(1)
+            }
+            defaults.set(data, forKey: RemovedService.defaultsKey)
+            testDefaults = defaults
+        }
+        removed = RemovedService(persists: persists, defaults: testDefaults ?? .standard)
         controller = SessionController(store: store, pins: pins, removed: removed, thumbnails: thumbnails, tapState: tapState,
                                        switcherPanel: HUDPanel(rootView: SwitcherView(state: SwitcherViewState())))
         tap = EventTap(state: tapState) { [weak self] event in
@@ -240,10 +298,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = StatusItemController(
             tapRunning: { [weak self] in self?.tap.isRunning ?? false },
             showPermissions: { [weak self] in self?.showPermissionsWindow() },
-            pins: pins
+            pins: pins,
+            removed: removed
         )
         store.start()
-        if let i = CommandLine.arguments.firstIndex(of: "--preview") {
+        if let i = previewIndex {
             let dir = URL(fileURLWithPath: CommandLine.arguments.dropFirst(i + 1).first ?? NSTemporaryDirectory())
             Task { @MainActor in
                 await controller.preview(into: dir)
@@ -251,13 +310,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
-        if let i = CommandLine.arguments.firstIndex(of: "--selftest-switcher") {
+        if let i = selfTestIndex, let testDefaults {
             let report = URL(fileURLWithPath: CommandLine.arguments.dropFirst(i + 1).first ?? NSTemporaryDirectory() + "cmdthat-selftest.txt")
             controller.onlyActOn = -1 // nothing, until the dummy is running
             startTapIfPossible()
             Task { @MainActor in
-                await SelfTest.run(store: store, controller: controller, report: report, tapRunning: tap.isRunning)
-                exit(0)
+                let passed = await SelfTest.run(store: store, controller: controller, report: report, tapRunning: tap.isRunning,
+                                                removed: removed, defaults: testDefaults, suiteName: testSuiteName)
+                testDefaults.removePersistentDomain(forName: testSuiteName)
+                exit(passed ? 0 : 1)
             }
             return
         }

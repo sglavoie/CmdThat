@@ -87,6 +87,21 @@ import Testing
         #expect(reverse.selection == .app(2, row: .bottom))
     }
 
+    @Test func quickTapUsesTheMostRecentEligibleTopRowApp() {
+        let mixed = SwitcherMachine(windowCounts: [1, 2, 3], bottomWindowCounts: [1],
+                                    frontmostInTopRow: false)!
+        #expect(mixed.quickTapAppIndex(frontmostAppIndex: nil) == 0)
+        #expect(mixed.quickTapAppIndex(frontmostAppIndex: 0) == 1)
+        #expect(mixed.quickTapAppIndex(frontmostAppIndex: 1) == 0)
+        let reverse = SwitcherMachine(windowCounts: [1, 2, 3], bottomWindowCounts: [1], reverse: true)!
+        #expect(reverse.quickTapAppIndex(frontmostAppIndex: 0) == 2)
+        #expect(reverse.quickTapAppIndex(frontmostAppIndex: nil) == 0)
+        let onlyFrontmost = SwitcherMachine(windowCounts: [1], bottomWindowCounts: [1])!
+        #expect(onlyFrontmost.quickTapAppIndex(frontmostAppIndex: 0) == nil)
+        let allRemoved = SwitcherMachine(windowCounts: [], bottomWindowCounts: [1])!
+        #expect(allRemoved.quickTapAppIndex(frontmostAppIndex: nil) == nil)
+    }
+
     @Test func tabWrapsBothWays() {
         var m = SwitcherMachine(windowCounts: [1, 1, 1])!
         #expect(m.handle(.tab(reverse: false)) == .changed)

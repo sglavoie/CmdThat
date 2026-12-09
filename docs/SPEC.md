@@ -11,18 +11,19 @@ fullscreen apps are deferred to v2 (they need private CGS calls and Space switch
 
 | State | Key | Effect |
 |---|---|---|
-| Idle | ⌥⇥ | Open with the previous app selected. A quick tap (< ~150 ms) switches without drawing. |
+| Idle | ⌥⇥ | Open with the most recent other app in the top row selected, or the bottom row if every app is removed. A quick tap (< ~150 ms) switches only to an eligible top-row app. |
 | AppLevel | ⇥ / ⇧⇥, ← / → | Move between apps (MRU order, wraps) |
-| AppLevel | ↓ | Enter the selected app's window list, select its frontmost |
-| Any | \` / ⇧\` | Step through the selected app's windows (wraps); from AppLevel, the first / last |
+| AppLevel | ↓ in the top row, ↑ in the bottom row | Enter the selected app's window list |
+| Any | D | Remove the selected app or window from the top row, or restore it from the bottom row |
+| Any | \` / ⇧\` | Toggle between the top row and the removed items row when both are present |
 | WindowLevel | ↑ / ↓ | Move between windows; minimized ones listed last, dimmed |
-| WindowLevel | ↑ on the first window | Back to the app row |
+| WindowLevel | ↑ on the top list's first window, ↓ on the bottom list's nearest window | Back to the app row |
 | WindowLevel | ← / → | Next app, list stays open |
 | Any | release ⌥ | Activate the app, or raise the window (un-minimize first if needed) |
 | Any | esc | Close, change nothing |
 
-The selected app's window list is always shown below the row (no window highlighted at AppLevel),
-so it expands as soon as an app is selected. An app with no windows is in the row; ↓ on it does nothing.
+The selected app's window list opens below the top row or above the bottom row, with no window
+highlighted at AppLevel. Apps with no windows still appear in the row.
 
 ## ⌥\`: current app's windows
 

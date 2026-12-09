@@ -35,6 +35,7 @@ public struct SwitcherMachine: Equatable, Sendable {
     public private(set) var windowCounts: [Int]
     public private(set) var bottomWindowCounts: [Int]
     public private(set) var selection: SwitcherSelection
+    private let reverse: Bool
     /// False while the mouse pointer rests on the backdrop, off every app and window: releasing alt
     /// then switches nowhere. `selection` keeps the last item, where the keyboard resumes.
     public private(set) var hasSelection = true
@@ -48,11 +49,18 @@ public struct SwitcherMachine: Equatable, Sendable {
         guard count > 0 else { return nil }
         self.windowCounts = windowCounts
         self.bottomWindowCounts = bottomWindowCounts
+        self.reverse = reverse
         let index = row == .top && !frontmostInTopRow ? 0 : (reverse ? count - 1 : min(1, count - 1))
         selection = .app(index, row: row)
     }
 
     public var appIndex: Int { selection.appIndex }
+
+    public func quickTapAppIndex(frontmostAppIndex: Int?) -> Int? {
+        let indices = windowCounts.indices
+        if reverse, let frontmostAppIndex { return indices.last { $0 != frontmostAppIndex } }
+        return indices.first { $0 != frontmostAppIndex }
+    }
 
     public var isExpanded: Bool {
         if case .window = selection { return true }

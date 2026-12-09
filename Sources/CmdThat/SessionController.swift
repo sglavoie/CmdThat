@@ -16,6 +16,11 @@ final class SessionController {
     private let overviewPanel = HUDPanel(rootView: OverviewView(state: OverviewViewState()))
     private var session: Session = .idle
     private var showWork: DispatchWorkItem?
+    var activeSwitcher: SwitcherSession? {
+        guard case .switcher(let s) = session else { return nil }
+        return s
+    }
+
     /// When set, ending a session acts on this app's windows only: the self-test's synthetic keys
     /// must never minimize, close, quit, tile or focus anything of the user's.
     var onlyActOn: pid_t?
@@ -335,6 +340,15 @@ final class SessionController {
         case .idle:
             break
         case .switcher(let s):
+            if !s.shown {
+                let apps = s.apps(in: .top)
+                let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier
+                let frontmostIndex = apps.firstIndex { $0.pid == frontmost }
+                if let index = s.machine.quickTapAppIndex(frontmostAppIndex: frontmostIndex), mayAct(on: apps[index].pid) {
+                    WindowActions.activate(apps[index], excluding: s.marks.windows)
+                }
+                return
+            }
             pins.replace(with: s.pins)
             removed.replace(with: s.removed)
             applyMarks(s)
@@ -349,7 +363,6 @@ final class SessionController {
                 return
             }
             let app = s.selectedApp
-            if !s.shown && (s.activeRow == .bottom || app.pid == NSWorkspace.shared.frontmostApplication?.processIdentifier) { return }
             // Released with the pointer on the backdrop: the marks apply, focus stays where it was.
             guard s.machine.hasSelection, mayAct(on: app.pid), s.marks.shouldSwitch(pid: app.pid, window: s.selectedWindow?.id) else { return }
             if let window = s.selectedWindow {

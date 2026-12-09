@@ -6,7 +6,7 @@ private let removedLog = Logger(subsystem: "com.sglavoie.cmdthat", category: "re
 
 @MainActor
 final class RemovedService {
-    private static let defaultsKey = "removed.v1"
+    static let defaultsKey = "removed.v1"
 
     private(set) var items = RemovedItems()
     private let persists: Bool
