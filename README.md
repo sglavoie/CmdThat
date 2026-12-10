@@ -136,6 +136,29 @@ Removed apps stay removed across relaunches. Removed windows stay removed until 
 CmdThat restarts. In the menu bar's **Removed from ⌥⇥** section, click an app or window to restore
 it, or choose **Restore All**. The menu also lists removed apps that aren't running.
 
+### Custom icons
+
+When several copies of one app run with different arguments, such as Firefox profiles, give each its
+own icon in ⌥⇥ and the overview. A rule applies when any of the app's command-line arguments or
+environment variables contains `match`. The first matching rule wins:
+
+```sh
+defaults write com.sglavoie.cmdthat iconRules -array \
+  '{match = "Profiles/abcd1234."; icon = "~/Pictures/firefox-work.png";}'
+```
+
+Each Firefox profile runs with `XRE_PROFILE_PATH` set to its folder, even when started without
+`--profile`. The folder names are random; each profile's name is in
+`~/Library/Application Support/Firefox/Profile Groups/*.sqlite`:
+
+```sh
+sqlite3 -readonly ~/Library/Application\ Support/Firefox/Profile\ Groups/*.sqlite 'select name, path from Profiles'
+```
+
+`icon` is any image file macOS can open. CmdThat reads each app's arguments and environment once,
+so a rule takes effect for apps already running, but a changed image file needs a CmdThat restart.
+Apps that no rule matches keep their own icon.
+
 ## Build and install
 
 Requires macOS 15+ and Xcode (Swift 6).

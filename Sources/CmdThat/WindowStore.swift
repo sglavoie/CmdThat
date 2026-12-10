@@ -133,6 +133,8 @@ final class WindowStore {
     private var flushScheduled = false
     private var changeScheduled = false
     private var refreshTimer: Timer?
+    private var stringsByPid: [pid_t: [String]] = [:]
+    private var iconsByPath: [String: NSImage] = [:]
     private let axQueue = DispatchQueue(label: "cmdthat.ax", qos: .userInitiated)
 
     /// Called after any app's cached windows change.
@@ -231,6 +233,7 @@ final class WindowStore {
     private func removeApp(_ pid: pid_t) {
         watchers.removeValue(forKey: pid)?.invalidate()
         windowsByPid.removeValue(forKey: pid)
+        stringsByPid.removeValue(forKey: pid)
         mru.remove(pid)
         notifyChange()
     }
@@ -295,10 +298,34 @@ final class WindowStore {
             pid: app.processIdentifier,
             bundleID: app.bundleIdentifier,
             name: app.localizedName ?? "App \(app.processIdentifier)",
-            icon: app.icon ?? NSWorkspace.shared.icon(for: .application),
+            icon: customIcon(app.processIdentifier) ?? app.icon ?? NSWorkspace.shared.icon(for: .application),
             isHidden: app.isHidden,
             windows: windows(for: app.processIdentifier, appIsHidden: app.isHidden, onscreen: onscreen)
         )
+    }
+
+    /// The icon of the first `iconRules` entry matching the app's arguments or environment, if any.
+    private func customIcon(_ pid: pid_t) -> NSImage? {
+        let rules = IconRule.parse(UserDefaults.standard.array(forKey: "iconRules"))
+        guard !rules.isEmpty else { return nil }
+        let strings = stringsByPid[pid] ?? Self.processStrings(pid: pid)
+        stringsByPid[pid] = strings
+        guard let path = IconRule.icon(for: strings, rules: rules) else { return nil }
+        let expanded = (path as NSString).expandingTildeInPath
+        if let image = iconsByPath[expanded] { return image }
+        // A missing file falls back to the app's own icon; it is retried on the next snapshot.
+        guard let image = NSImage(contentsOfFile: expanded) else { return nil }
+        iconsByPath[expanded] = image
+        return image
+    }
+
+    nonisolated static func processStrings(pid: pid_t) -> [String] {
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = 0
+        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 0 else { return [] }
+        var buffer = [UInt8](repeating: 0, count: size)
+        guard sysctl(&mib, 3, &buffer, &size, nil, 0) == 0 else { return [] }
+        return IconRule.strings(fromProcArgs: Array(buffer.prefix(size)))
     }
 
     func windows(for pid: pid_t, appIsHidden: Bool, onscreen: OnscreenWindows) -> [WindowSnapshot] {
